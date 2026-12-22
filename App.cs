@@ -20,7 +20,7 @@ class MainForm : Form {
     Config cfg; readonly object gate = new object();
     ListBox list = new ListBox();
     ListView open = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, SmallImageList = new ImageList { ImageSize = new Size(20, 20) } };
-    Button toggle; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest; volatile bool scanning; string lastStatus = ""; readonly Dictionary<string, Icon> icons = new Dictionary<string, Icon>();
+    Button toggle, themeButton; Color accent, surface, border; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest; volatile bool scanning; string lastStatus = ""; readonly Dictionary<string, Icon> icons = new Dictionary<string, Icon>();
     TextBox name = new TextBox(), details = new TextBox(), state = new TextBox(), image = new TextBox(),
         hover = new TextBox(), b1 = new TextBox(), u1 = new TextBox(), b2 = new TextBox(), u2 = new TextBox(), appId = new TextBox();
     Label program = new Label(), status = new Label(), pName = new Label(), pText = new Label(), pButtons = new Label(), pHover = new Label();
@@ -41,6 +41,7 @@ class MainForm : Form {
 
         Add(Title("Perfis guardados"), 16, 14, 210, 28);
         Add(list, 16, 48, 210, 150); list.DisplayMember = "Text"; list.IntegralHeight = false;
+        list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = 22; list.DrawItem += DrawProfile;
         Add(Btn("Apagar perfil", Delete), 16, 204, 210, 28);
         Add(new Label { Text = "Programas abertos (clique num)" }, 16, 244, 210, 20);
         open.Columns.Add("Janela", 185); Add(open, 16, 266, 210, 284);
@@ -81,7 +82,7 @@ class MainForm : Form {
         Add(Btn("Como obter?", delegate { Info("1. Abra discord.com/developers/applications e entre na sua conta.\n2. Carregue em New Application, dê um nome e confirme.\n3. Em General Information, copie o Application ID.\n4. Cole-o aqui. Só se faz uma vez.\n\nEste número não é uma palavra-passe."); }), 644, 535, 130, 28);
         startup.Text = "Arrancar com o Windows"; Add(startup, 250, 570, 200, 24);
         tray.Text = "Fechar para a bandeja"; Add(tray, 460, 570, 180, 24); tray.Checked = cfg.closeToTray;
-        Add(Btn("Claro / escuro", delegate { cfg.theme = Dark() ? "light" : "dark"; Persist(); Theme(); }), 644, 568, 130, 28);
+        themeButton = Btn("", delegate { cfg.theme = Logic.NextTheme(CurrentTheme()); Persist(); Theme(); }); Add(themeButton, 644, 568, 130, 28);
         toggle = Btn("", delegate { SetActive(!cfg.active); }); Add(toggle, 644, 604, 280, 40);
         Add(Btn("Copiar diagnóstico", delegate { try { Clipboard.SetText(log); Info("Copiado. Cole-o numa mensagem com Ctrl+V."); } catch (Exception ex) { Info("Não consegui copiar: " + ex.Message); } }), 486, 610, 148, 30);
         status.Text = "A começar…"; Add(status, 16, 610, 460, 48);
@@ -138,25 +139,48 @@ class MainForm : Form {
     void Restore() { startHidden = false; Show(); WindowState = FormWindowState.Normal; Activate(); }
     void Persist() { try { lock (gate) cfg.Save(ConfigPath); } catch (Exception ex) { Info("Não consegui guardar. Ponha o programa numa pasta normal (ex.: Documentos).\n" + ex.Message); } }
 
-    bool Dark() {
-        if (cfg.theme != "auto") return cfg.theme == "dark";
-        try { return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1), 0); }
-        catch (Exception) { return false; }
+    string CurrentTheme() { // "auto" segue o Windows até se escolher um tema
+        if (cfg.theme == "light" || cfg.theme == "pink" || cfg.theme == "dark") return cfg.theme;
+        try { return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1), 0) ? "dark" : "light"; }
+        catch (Exception) { return "light"; }
     }
     void Theme() {
-        bool d = Dark();
-        BackColor = d ? Color.FromArgb(30, 31, 36) : Color.FromArgb(246, 247, 251);
-        ForeColor = d ? Color.FromArgb(235, 236, 240) : Color.FromArgb(32, 34, 40);
-        Colorize(this, d ? Color.FromArgb(45, 47, 54) : Color.White);
+        var t = CurrentTheme();
+        accent = Color.FromArgb(88, 101, 242); border = Color.FromArgb(128, 130, 145);
+        if (t == "dark") { BackColor = Color.FromArgb(30, 31, 36); ForeColor = Color.FromArgb(235, 236, 240); surface = Color.FromArgb(45, 47, 54); }
+        else if (t == "pink") {
+            BackColor = Color.FromArgb(255, 222, 235); ForeColor = Color.FromArgb(84, 28, 56); surface = Color.FromArgb(255, 244, 249);
+            accent = Color.FromArgb(207, 45, 115); border = Color.FromArgb(224, 122, 164);
+        } else { BackColor = Color.FromArgb(246, 247, 251); ForeColor = Color.FromArgb(32, 34, 40); surface = Color.White; }
+        themeButton.Text = "Tema: " + (t == "dark" ? "escuro" : t == "pink" ? "rosa" : "claro");
+        Colorize(this);
+        PaintToggle();
+        list.Invalidate();
     }
-    void Colorize(Control root, Color surface) {
+    void Colorize(Control root) {
         foreach (Control c in root.Controls) {
             c.ForeColor = ForeColor;
             if (c is TextBox || c is ListBox || c is Panel || c is Button || c is ListView) c.BackColor = surface;
             var b = c as Button;
-            if (b != null) { b.FlatAppearance.BorderColor = Color.FromArgb(128, 130, 145); if (b.Text == "Guardar" || (b == toggle && cfg.active)) { b.BackColor = Color.FromArgb(88, 101, 242); b.ForeColor = Color.White; b.FlatAppearance.BorderSize = 0; } }
-            Colorize(c, surface);
+            if (b != null) {
+                b.FlatAppearance.BorderColor = border; b.FlatAppearance.BorderSize = 1;
+                if (b.Text == "Guardar") { b.BackColor = accent; b.ForeColor = Color.White; b.FlatAppearance.BorderSize = 0; }
+            }
+            Colorize(c);
         }
+    }
+    void PaintToggle() {
+        toggle.Text = cfg.active ? "Atividade LIGADA (clique para desligar)" : "Atividade DESLIGADA (clique para ligar)";
+        toggle.BackColor = cfg.active ? accent : surface;
+        toggle.ForeColor = cfg.active ? Color.White : ForeColor;
+        toggle.FlatAppearance.BorderSize = cfg.active ? 0 : 1;
+    }
+    void DrawProfile(object o, DrawItemEventArgs e) { // seleção com a cor do tema
+        if (e.Index < 0) return;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        using (var back = new SolidBrush(selected ? accent : surface)) e.Graphics.FillRectangle(back, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, ((Item)list.Items[e.Index]).Text, e.Font, e.Bounds, selected ? Color.White : ForeColor,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
     }
 
     void Refill(Profile select) {
@@ -206,9 +230,7 @@ class MainForm : Form {
     }
     void SetActive(bool on) {
         lock (gate) cfg.active = on;
-        toggle.Text = on ? "Atividade LIGADA (clique para desligar)" : "Atividade DESLIGADA (clique para ligar)";
-        toggle.BackColor = on ? Color.FromArgb(88, 101, 242) : (Dark() ? Color.FromArgb(45, 47, 54) : Color.White);
-        toggle.ForeColor = on ? Color.White : ForeColor;
+        PaintToggle();
         Persist();
     }
 

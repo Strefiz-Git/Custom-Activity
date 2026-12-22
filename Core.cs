@@ -58,6 +58,8 @@ public static class Log {
 }
 
 public static class Logic {
+    // Ordem do botão de tema: claro, rosa, escuro.
+    public static string NextTheme(string t) { return t == "light" ? "pink" : t == "pink" ? "dark" : "light"; }
     public static bool IsWebUrl(string s) {
         Uri u; return Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http");
     }
