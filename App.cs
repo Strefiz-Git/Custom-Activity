@@ -310,7 +310,7 @@ class MainForm : Form {
                 try {
                     if (p.imageFile == "" || !p.imageUrl.StartsWith("https://x0.at/") || !Images.Gone(p.imageUrl)) continue;
                     var file = Path.Combine(dir, p.imageFile);
-                    var url = Images.Upload(File.ReadAllBytes(file), Path.GetExtension(file).TrimStart('.'));
+                    var url = Images.Upload(File.ReadAllBytes(file), Path.GetExtension(file).Substring(1));
                     lock (gate) p.imageUrl = url;
                     BeginInvoke((Action)Persist);
                 } catch (Exception) { } // tenta de novo na próxima volta
@@ -362,6 +362,8 @@ static class Program {
         bool first;
         using (new Mutex(true, "PresencaDiscordApp", out first)) {
             if (!first) { MessageBox.Show("A Presença já está aberta (veja junto ao relógio)."); return; }
+            // se algo falhar, diz o quê em vez de fechar em silêncio
+            AppDomain.CurrentDomain.UnhandledException += (o, e) => MessageBox.Show("A Presença teve um erro e vai fechar:\r\n\r\n" + e.ExceptionObject, "Presença");
             Application.EnableVisualStyles();
             Application.Run(new MainForm(args.Contains("--tray")));
         }
