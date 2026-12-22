@@ -18,7 +18,7 @@ public class Profile {
 public class Config {
     public int version = 1;
     public string applicationId = "", theme = "auto";
-    public bool closeToTray = true, duplicateGuideShown = false;
+    public bool active = true, closeToTray = true, duplicateGuideShown = false;
     public List<Profile> profiles = new List<Profile>();
 
     public static Config Load(string path, out string warning) {
@@ -46,6 +46,17 @@ public static class Logic {
     public static bool IsWebUrl(string s) {
         Uri u; return Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http");
     }
+    public static bool IsAssetKey(string s) { return System.Text.RegularExpressions.Regex.IsMatch(s, "^[a-z0-9_-]{2,32}$"); }
+    // O Discord só vai buscar imagens a links https.
+    public static string Https(string s) { return s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + s.Substring(7) : s; }
+    // Os links de anexos do Discord expiram.
+    public static bool IsDiscordLink(string s) {
+        Uri u; return Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Host == "cdn.discordapp.com" || u.Host == "media.discordapp.net");
+    }
+    // Um só perfil em uso por programa.
+    public static void UseOnly(List<Profile> all, Profile p) {
+        if (p.enabled) foreach (var o in all) if (o != p && o.process.ToLowerInvariant() == p.process.ToLowerInvariant()) o.enabled = false;
+    }
     public static string Validate(Profile p) {
         if (p.process == "") return "Escolha um programa.";
         if (p.name.Length < 2 || p.name.Length > 128) return "O nome precisa de 2 a 128 letras.";
@@ -56,7 +67,7 @@ public static class Logic {
             if (x[0] == "" && x[1] == "") continue;
             if (x[0] == "" || x[0].Length > 32 || x[1].Length > 512 || !IsWebUrl(x[1])) return "Cada botão precisa de texto (até 32 letras) e de um link https://";
         }
-        if (p.imageUrl != "" && (!IsWebUrl(p.imageUrl) || p.imageUrl.Length > 256)) return "O link da imagem não é válido (https://, até 256 letras).";
+        if (p.imageUrl != "" && !IsAssetKey(p.imageUrl) && (!IsWebUrl(p.imageUrl) || p.imageUrl.Length > 256)) return "Use um link https:// (até 256 letras), um ficheiro, ou o nome de uma imagem carregada no portal.";
         return null;
     }
     // Ganha o programa em primeiro plano; senão o último usado; senão o primeiro aberto.
@@ -91,10 +102,16 @@ public class Rpc : IDisposable {
         }
         throw new IOException("O Discord não está aberto. Volto a tentar.");
     }
-    public void SetActivity(int pid, Dict activity) {
+    public string LastLog = "";
+    // Devolve a imagem que o Discord diz ter aceite (null se não a confirmou).
+    public string SetActivity(int pid, Dict activity) {
         Send(1, new Dict { { "cmd", "SET_ACTIVITY" }, { "nonce", Guid.NewGuid().ToString() },
             { "args", new Dict { { "pid", pid }, { "activity", activity } } } });
-        Receive();
+        var reply = Receive();
+        LastLog = "Enviado: " + new JavaScriptSerializer().Serialize(activity) + "\r\nResposta: " + new JavaScriptSerializer().Serialize(reply);
+        object o; Dict d = reply.TryGetValue("data", out o) ? o as Dict : null;
+        d = d != null && d.TryGetValue("assets", out o) ? o as Dict : null;
+        return d != null && d.TryGetValue("large_image", out o) ? o as string : null;
     }
     void Send(int op, Dict body) {
         var json = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(body));
@@ -112,7 +129,7 @@ public class Rpc : IDisposable {
         }
         return b;
     }
-    void Receive() {
+    Dict Receive() {
         var head = Read(8);
         int op = BitConverter.ToInt32(head, 0), len = BitConverter.ToInt32(head, 4);
         if (len < 0 || len > 1000000) throw new IOException("Resposta inesperada do Discord.");
@@ -123,6 +140,7 @@ public class Rpc : IDisposable {
             var data = d.ContainsKey("data") ? d["data"] as Dict : d;
             throw new InvalidOperationException("O Discord recusou: " + (data != null && data.ContainsKey("message") ? data["message"] : json) + ". Confirme o ID da aplicação.");
         }
+        return d;
     }
     public void Dispose() { s.Dispose(); }
 }

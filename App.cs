@@ -19,6 +19,8 @@ class MainForm : Form {
     string ConfigPath { get { return Path.Combine(dir, "config.json"); } }
     Config cfg; readonly object gate = new object();
     ListBox list = new ListBox();
+    ListView open = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, SmallImageList = new ImageList { ImageSize = new Size(20, 20) } };
+    Button toggle; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest;
     TextBox name = new TextBox(), details = new TextBox(), state = new TextBox(), image = new TextBox(),
         b1 = new TextBox(), u1 = new TextBox(), b2 = new TextBox(), u2 = new TextBox(), appId = new TextBox();
     Label program = new Label(), status = new Label(), pName = new Label(), pText = new Label(), pButtons = new Label();
@@ -36,10 +38,15 @@ class MainForm : Form {
         Text = "Presença"; ClientSize = new Size(940, 610); Font = new Font("Segoe UI", 9.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
 
-        Add(Title("Os meus programas"), 16, 14, 210, 28);
-        Add(list, 16, 48, 210, 400); list.DisplayMember = "Text"; list.IntegralHeight = false;
-        Add(Btn("Adicionar programa", ChooseWindow), 16, 456, 210, 32);
-        Add(Btn("Apagar", Delete), 16, 494, 210, 30);
+        Add(Title("Perfis guardados"), 16, 14, 210, 28);
+        Add(list, 16, 48, 210, 150); list.DisplayMember = "Text"; list.IntegralHeight = false;
+        Add(Btn("Apagar perfil", Delete), 16, 204, 210, 28);
+        Add(new Label { Text = "Programas abertos (clique num)" }, 16, 244, 210, 20);
+        open.Columns.Add("Janela", 185); Add(open, 16, 266, 210, 230);
+        open.MouseClick += (o, e) => { var i = open.GetItemAt(e.X, e.Y); if (i != null) Choose((string[])i.Tag); };
+        open.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter && open.SelectedItems.Count > 0) Choose((string[])open.SelectedItems[0].Tag); };
+        Add(Btn("Procurar .exe…", Browse), 16, 502, 210, 30);
+        var timer = new System.Windows.Forms.Timer { Interval = 3000 }; timer.Tick += delegate { if (Visible) RefreshOpen(); }; timer.Start();
 
         Add(Title("Editar perfil"), 250, 14, 200, 28);
         Add(program, 250, 48, 370, 22); program.AutoEllipsis = true;
@@ -54,12 +61,14 @@ class MainForm : Form {
         Field("Botão 1: texto", b1, 288, 130); Add(new Label { Text = "Link" }, 390, 288, 100, 18); Add(u1, 390, 306, 230, 24);
         Field("Botão 2: texto", b2, 342, 130); Add(new Label { Text = "Link" }, 390, 342, 100, 18); Add(u2, 390, 360, 230, 24);
         elapsed.Text = "Mostrar tempo decorrido"; Add(elapsed, 250, 398, 200, 24);
-        enabled.Text = "Perfil ligado"; Add(enabled, 460, 398, 160, 24);
-        Add(Btn("Guardar", Save), 250, 434, 180, 36);
-        Add(Btn("Cancelar", delegate { Show(edit); }), 440, 434, 180, 36);
+        enabled.Text = "Usar este perfil"; Add(enabled, 460, 398, 160, 24);
+        Add(Btn("Guardar", Save), 250, 434, 130, 36);
+        Add(Btn("Guardar como novo", delegate { edit = new Profile { process = edit.process, exePath = edit.exePath, imageFile = edit.imageFile, imageUrl = edit.imageUrl }; Save(null, null); }), 386, 434, 144, 36);
+        Add(Btn("Cancelar", delegate { Show(edit); }), 536, 434, 84, 36);
 
         Add(Title("Pré-visualização"), 644, 14, 260, 28);
         Add(card, 644, 48, 280, 422);
+        note.SetBounds(12, 100, 256, 80); note.TextAlign = ContentAlignment.MiddleCenter; note.UseMnemonic = false; card.Controls.Add(note);
         picture.SizeMode = PictureBoxSizeMode.Zoom; picture.SetBounds(12, 12, 256, 256); card.Controls.Add(picture);
         pName.SetBounds(12, 278, 256, 22); pName.Font = new Font(Font, FontStyle.Bold);
         pText.SetBounds(12, 302, 256, 60); pButtons.SetBounds(12, 366, 256, 50);
@@ -70,7 +79,9 @@ class MainForm : Form {
         startup.Text = "Arrancar com o Windows"; Add(startup, 250, 516, 200, 24);
         tray.Text = "Fechar para a bandeja"; Add(tray, 460, 516, 180, 24); tray.Checked = cfg.closeToTray;
         Add(Btn("Claro / escuro", delegate { cfg.theme = Dark() ? "light" : "dark"; Persist(); Theme(); }), 644, 514, 130, 28);
-        status.Text = "A começar…"; Add(status, 16, 556, 908, 44);
+        toggle = Btn("", delegate { SetActive(!cfg.active); }); Add(toggle, 644, 550, 280, 40);
+        Add(Btn("Copiar diagnóstico", delegate { try { Clipboard.SetText(log); Info("Copiado. Cole-o numa mensagem com Ctrl+V."); } catch (Exception ex) { Info("Não consegui copiar: " + ex.Message); } }), 486, 556, 148, 30);
+        status.Text = "A começar…"; Add(status, 16, 556, 460, 48);
 
         try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) startup.Checked = k != null && k.GetValue("Presenca") != null; } catch (Exception) { }
         startup.CheckedChanged += delegate {
@@ -90,15 +101,17 @@ class MainForm : Form {
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, delegate { Restore(); });
+        menu.Items.Add("Ligar / desligar atividade", null, delegate { SetActive(!cfg.active); });
         menu.Items.Add("Sair", null, delegate { quitting = true; Close(); });
-        notify.Icon = SystemIcons.Application; notify.Text = "Presença"; notify.ContextMenuStrip = menu; notify.Visible = true;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
+        notify.Icon = Icon; notify.Text = "Presença"; notify.ContextMenuStrip = menu; notify.Visible = true;
         notify.DoubleClick += delegate { Restore(); };
         Resize += delegate { if (WindowState == FormWindowState.Minimized) Hide(); };
         FormClosing += (o, e) => {
             if (!quitting && cfg.closeToTray && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
             else { quitting = true; if (worker != null) worker.Join(1500); notify.Visible = false; }
         };
-        Refill(cfg.profiles.FirstOrDefault()); Theme();
+        Refill(cfg.profiles.FirstOrDefault()); Theme(); SetActive(cfg.active); RefreshOpen();
         Shown += delegate {
             worker = new Thread(Work) { IsBackground = true }; worker.Start();
             if (startHidden) Hide();
@@ -106,7 +119,7 @@ class MainForm : Form {
         };
     }
 
-    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name; } } }
+    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name + "  (" + P.process + ")"; } } }
     void Add(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
     Label Title(string t) { return new Label { Text = t, Font = new Font("Segoe UI Semibold", 12f) }; }
     Button Btn(string t, EventHandler h) { var b = new Button { Text = t, FlatStyle = FlatStyle.Flat }; b.Click += h; return b; }
@@ -129,9 +142,9 @@ class MainForm : Form {
     void Colorize(Control root, Color surface) {
         foreach (Control c in root.Controls) {
             c.ForeColor = ForeColor;
-            if (c is TextBox || c is ListBox || c is Panel || c is Button) c.BackColor = surface;
+            if (c is TextBox || c is ListBox || c is Panel || c is Button || c is ListView) c.BackColor = surface;
             var b = c as Button;
-            if (b != null) { b.FlatAppearance.BorderColor = Color.FromArgb(128, 130, 145); if (b.Text == "Guardar" || b.Text == "Adicionar programa") { b.BackColor = Color.FromArgb(88, 101, 242); b.ForeColor = Color.White; b.FlatAppearance.BorderSize = 0; } }
+            if (b != null) { b.FlatAppearance.BorderColor = Color.FromArgb(128, 130, 145); if (b.Text == "Guardar" || (b == toggle && cfg.active)) { b.BackColor = Color.FromArgb(88, 101, 242); b.ForeColor = Color.White; b.FlatAppearance.BorderSize = 0; } }
             Colorize(c, surface);
         }
     }
@@ -144,7 +157,7 @@ class MainForm : Form {
     }
     void Show(Profile p) {
         edit = p;
-        program.Text = p.process == "" ? "Comece em “Adicionar programa”." : "Programa: " + p.process + ".exe";
+        program.Text = p.process == "" ? "Escolha um programa aberto, à esquerda." : "Programa: " + p.process + ".exe";
         name.Text = p.name; details.Text = p.details; state.Text = p.state;
         image.Text = p.imageFile != "" ? Path.Combine(dir, p.imageFile) : p.imageUrl;
         b1.Text = p.button1; u1.Text = p.url1; b2.Text = p.button2; u2.Text = p.url2;
@@ -158,9 +171,34 @@ class MainForm : Form {
         pButtons.Text = b == "" ? "" : b + "  (só os outros veem)";
     }
     void Picture() {
-        picture.Image = null;
-        try { if (File.Exists(image.Text)) picture.Image = Image.FromStream(new MemoryStream(File.ReadAllBytes(image.Text))); }
-        catch (Exception) { } // WebP não tem pré-visualização no GDI+
+        var src = Logic.Https(image.Text.Trim()); var request = ++pictureRequest;
+        picture.Image = null; picture.Visible = false; note.Visible = true;
+        note.Text = src == "" ? "Sem imagem" : "A carregar…";
+        if (src == "") return;
+        if (Logic.IsAssetKey(src)) { note.Text = "Imagem do portal: " + src + "\n(sem pré-visualização)"; return; }
+        ThreadPool.QueueUserWorkItem(delegate {
+            Thread.Sleep(400); // espera que se acabe de escrever o link
+            if (request != pictureRequest) return;
+            Image img = null; string error = "Não é um link nem um ficheiro válido.";
+            try {
+                byte[] bytes = File.Exists(src) ? File.ReadAllBytes(src) : Logic.IsWebUrl(src) ? Images.Download(src) : null;
+                if (bytes != null) {
+                    if (Images.Kind(bytes) == "webp") error = "WebP: sem pré-visualização.";
+                    else img = Image.FromStream(new MemoryStream(bytes));
+                }
+            } catch (Exception ex) { error = (ex.InnerException ?? ex).Message; }
+            try { BeginInvoke((Action)(() => {
+                if (request != pictureRequest) return;
+                picture.Image = img; picture.Visible = img != null; note.Visible = img == null; note.Text = error;
+            })); } catch (Exception) { }
+        });
+    }
+    void SetActive(bool on) {
+        lock (gate) cfg.active = on;
+        toggle.Text = on ? "Atividade LIGADA (clique para desligar)" : "Atividade DESLIGADA (clique para ligar)";
+        toggle.BackColor = on ? Color.FromArgb(88, 101, 242) : (Dark() ? Color.FromArgb(45, 47, 54) : Color.White);
+        toggle.ForeColor = on ? Color.White : ForeColor;
+        Persist();
     }
 
     void Delete(object o, EventArgs e) {
@@ -170,39 +208,40 @@ class MainForm : Form {
         Persist(); Refill(cfg.profiles.FirstOrDefault());
     }
 
-    void ChooseWindow(object o, EventArgs e) {
-        var f = new Form { Text = "Escolher programa", ClientSize = new Size(520, 440), StartPosition = FormStartPosition.CenterParent, Font = Font };
-        var v = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, SmallImageList = new ImageList { ImageSize = new Size(20, 20) } };
-        v.Columns.Add("Janela", 490); v.SetBounds(8, 8, 504, 384);
-        foreach (var p in Process.GetProcesses()) {
+    void RefreshOpen() {
+        var found = new List<string[]>(); int me = Process.GetCurrentProcess().Id;
+        foreach (var p in Process.GetProcesses()) using (p) {
             try {
-                if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle == "" || p.Id == Process.GetCurrentProcess().Id) continue;
-                string path = ""; Icon icon = SystemIcons.Application;
-                try { path = p.MainModule.FileName; icon = Icon.ExtractAssociatedIcon(path); } catch (Exception) { }
-                v.SmallImageList.Images.Add(icon);
-                v.Items.Add(new ListViewItem(p.MainWindowTitle + "  (" + p.ProcessName + ")", v.SmallImageList.Images.Count - 1) { Tag = new[] { p.ProcessName, path, p.MainWindowTitle } });
+                if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle == "" || p.Id == me) continue;
+                string path = ""; try { path = p.MainModule.FileName; } catch (Exception) { }
+                found.Add(new[] { p.ProcessName, path, p.MainWindowTitle });
             } catch (Exception) { }
         }
-        string[] chosen = null;
-        EventHandler ok = delegate { if (v.SelectedItems.Count > 0) { chosen = (string[])v.SelectedItems[0].Tag; f.Close(); } };
-        v.DoubleClick += ok;
-        var use = Btn("Usar este", ok); use.SetBounds(8, 400, 160, 32);
-        var browse = Btn("Procurar .exe…", delegate {
-            using (var d = new OpenFileDialog { Filter = "Programas|*.exe" })
-                if (d.ShowDialog() == DialogResult.OK) { var n = Path.GetFileNameWithoutExtension(d.FileName); chosen = new[] { n, d.FileName, n }; f.Close(); }
-        }); browse.SetBounds(352, 400, 160, 32);
-        f.Controls.AddRange(new Control[] { v, use, browse });
-        using (f) f.ShowDialog(this);
-        if (chosen == null) return;
-        list.ClearSelected();
-        var title = chosen[2].Length > 128 ? chosen[2].Substring(0, 128) : chosen[2];
-        Show(new Profile { process = chosen[0], exePath = chosen[1], name = title });
+        var key = string.Join("|", found.Select(x => x[0] + x[2]).ToArray());
+        if (key == openKey) return;
+        openKey = key; open.BeginUpdate(); open.Items.Clear(); open.SmallImageList.Images.Clear();
+        foreach (var x in found) {
+            Icon icon = SystemIcons.Application;
+            try { if (x[1] != "") icon = Icon.ExtractAssociatedIcon(x[1]); } catch (Exception) { }
+            open.SmallImageList.Images.Add(icon);
+            open.Items.Add(new ListViewItem(x[2], open.SmallImageList.Images.Count - 1) { Tag = x, ToolTipText = x[2] });
+        }
+        open.ShowItemToolTips = true; open.EndUpdate();
+    }
+    void Choose(string[] x) { // abre o perfil do programa, ou começa um novo
+        var saved = cfg.profiles.Where(p => p.process == x[0]).OrderByDescending(p => p.enabled).FirstOrDefault();
+        if (saved != null) { list.ClearSelected(); Refill(saved); }
+        else { list.ClearSelected(); Show(new Profile { process = x[0], exePath = x[1], name = x[2].Length > 128 ? x[2].Substring(0, 128) : x[2] }); }
+    }
+    void Browse(object o, EventArgs e) {
+        using (var d = new OpenFileDialog { Filter = "Programas|*.exe" })
+            if (d.ShowDialog() == DialogResult.OK) { var n = Path.GetFileNameWithoutExtension(d.FileName); Choose(new[] { n, d.FileName, n }); }
     }
 
     void Save(object o, EventArgs e) {
         var p = new Profile { process = edit.process, exePath = edit.exePath, name = name.Text.Trim(), details = details.Text.Trim(), state = state.Text.Trim(),
             button1 = b1.Text.Trim(), url1 = u1.Text.Trim(), button2 = b2.Text.Trim(), url2 = u2.Text.Trim(), showElapsed = elapsed.Checked, enabled = enabled.Checked };
-        var src = image.Text.Trim();
+        var src = Logic.Https(image.Text.Trim());
         var isFile = src != "" && File.Exists(src);
         if (!isFile) p.imageUrl = src;
         var problem = Logic.Validate(p);
@@ -213,15 +252,10 @@ class MainForm : Form {
                 p.imageFile = edit.imageFile; p.imageUrl = edit.imageUrl;
             } else if (isFile) {
                 if (new FileInfo(src).Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
-                var bytes = File.ReadAllBytes(src); var kind = Images.Kind(bytes);
-                if (kind == null) throw new Exception("Use uma imagem PNG, JPG, GIF ou WebP. Vídeos não funcionam.");
-                if (MessageBox.Show(this, "A imagem vai ser enviada para o site Catbox e fica ONLINE: quem tiver o link pode vê-la, e pode não ser possível apagá-la.\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                if (kind == "png" || kind == "jpg") bytes = Strip(bytes, kind);
-                p.imageUrl = Images.Upload(bytes, kind);
-                Directory.CreateDirectory(Path.Combine(dir, "assets"));
-                p.imageFile = Path.Combine("assets", Guid.NewGuid().ToString("N") + "." + kind);
-                File.WriteAllBytes(Path.Combine(dir, p.imageFile), bytes);
-            } else if (src != "" && src != edit.imageUrl) Images.Download(src);
+                if (!Host(File.ReadAllBytes(src), p)) return;
+            } else if (Logic.IsDiscordLink(src)) {
+                if (!Host(Images.Download(src), p)) return;
+            } else if (Logic.IsWebUrl(src) && src != edit.imageUrl) Images.Download(src);
         } catch (Exception ex) {
             Info("A imagem falhou: " + (ex.InnerException ?? ex).Message); return;
         } finally { Cursor = Cursors.Default; }
@@ -229,12 +263,25 @@ class MainForm : Form {
             var i = cfg.profiles.IndexOf(edit);
             if (i >= 0) cfg.profiles[i] = p; else cfg.profiles.Add(p);
             cfg.applicationId = appId.Text.Trim();
+            Logic.UseOnly(cfg.profiles, p);
         }
         Persist(); Refill(p);
         if (!cfg.duplicateGuideShown) {
             Info("Para não aparecerem duas atividades:\nno Discord, abra Definições > Jogos registados e desligue a deteção deste programa (ou remova-o).");
             cfg.duplicateGuideShown = true; Persist();
         }
+    }
+    bool Host(byte[] bytes, Profile p) {
+        var kind = Images.Kind(bytes);
+        if (kind == null) throw new Exception("Use uma imagem PNG, JPG, GIF ou WebP. Vídeos não funcionam.");
+        if (bytes.Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
+        if (MessageBox.Show(this, "A imagem vai ser enviada para o site Catbox e fica ONLINE: quem tiver o link pode vê-la, e pode não ser possível apagá-la.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+        if (kind == "png" || kind == "jpg") bytes = Strip(bytes, kind);
+        p.imageUrl = Images.Upload(bytes, kind);
+        Directory.CreateDirectory(Path.Combine(dir, "assets"));
+        p.imageFile = Path.Combine("assets", Guid.NewGuid().ToString("N") + "." + kind);
+        File.WriteAllBytes(Path.Combine(dir, p.imageFile), bytes);
+        return true;
     }
     static byte[] Strip(byte[] data, string kind) { // recria a imagem sem metadados (localização, etc.)
         using (var src = Image.FromStream(new MemoryStream(data))) {
@@ -253,7 +300,7 @@ class MainForm : Form {
     void Status(string s) { try { BeginInvoke((Action)(() => status.Text = s)); } catch (Exception) { } }
 
     void Work() {
-        Rpc rpc = null; Profile last = null; string sent = "", connectedId = ""; long start = 0; var resend = DateTime.MinValue;
+        Rpc rpc = null; string accepted = null; Profile last = null; string sent = "", connectedId = ""; long start = 0; var resend = DateTime.MinValue;
         int me = Process.GetCurrentProcess().Id;
         while (!quitting) {
             try {
@@ -263,7 +310,7 @@ class MainForm : Form {
                     var n = pr.ProcessName.ToLowerInvariant(); running.Add(n); if (pr.Id == fp) front = n;
                 }
                 Profile p; string id;
-                lock (gate) { p = Logic.Pick(cfg.profiles, running, front, last); id = cfg.applicationId; }
+                lock (gate) { p = cfg.active ? Logic.Pick(cfg.profiles, running, front, last) : null; id = cfg.applicationId; }
                 if (p != last) { start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); resend = DateTime.MinValue; }
                 last = p;
                 if (id == "") Status("Falta o ID da aplicação Discord (veja “Como obter?”).");
@@ -274,9 +321,9 @@ class MainForm : Form {
                     // reenviar de 15 em 15 s também deteta um Discord fechado ou reiniciado
                     if (rpc == null || key != sent || DateTime.UtcNow > resend) {
                         if (rpc == null) { rpc = Rpc.Connect(id); connectedId = id; }
-                        rpc.SetActivity(me, activity); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
+                        accepted = rpc.SetActivity(me, activity); BeginInvoke((Action<string>)(t => log = t), rpc.LastLog); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
                     }
-                    Status("Discord: ligado. " + (p == null ? "Nenhum programa com perfil está aberto." : "A mostrar: " + p.name));
+                    Status("Discord: ligado. " + (!cfg.active ? "Atividade desligada." : p == null ? "Nenhum programa com perfil está aberto." : "A mostrar: " + p.name + (p.imageUrl == "" ? "" : accepted == null ? " (o Discord NÃO confirmou a imagem)" : " (o Discord recebeu a imagem)")));
                 }
             } catch (Exception ex) {
                 if (rpc != null) rpc.Dispose(); rpc = null; Status(ex.Message);

@@ -20,7 +20,7 @@ class T {
         var l = new List<Profile> { a, b }; var run = new[] { "clipstudiopaint", "krita" };
         Ok(Logic.Pick(l, run, "krita", a) == b, "primeiro plano ganha"); Ok(Logic.Pick(l, run, "x", b) == b, "senão o último usado");
         Ok(Logic.Pick(l, new string[0], "", a) == null, "programa fechado: sem atividade");
-        Ok(Logic.Validate(a) == null, "perfil válido"); a.imageUrl = "abc"; Ok(Logic.Validate(a) != null, "link inválido rejeitado"); a.imageUrl = "https://x.pt/a.gif";
+        Ok(Logic.Validate(a) == null, "perfil válido"); a.imageUrl = "www.x.pt/a.gif"; Ok(Logic.Validate(a) != null, "link inválido rejeitado"); a.imageUrl = "https://x.pt/a.gif";
         a.button1 = "Ver"; Ok(Logic.Validate(a) != null, "botão sem link rejeitado"); a.url1 = "https://x.pt";
         var act = Logic.Activity(a, 5); Ok((string)act["name"] == a.name && act.ContainsKey("assets") && act.ContainsKey("buttons") && !act.ContainsKey("details"), "atividade");
         Ok(Images.Kind(Encoding.ASCII.GetBytes("GIF89a......")) == "gif" && Images.Kind(new byte[20]) == null, "formatos");
@@ -29,6 +29,10 @@ class T {
         d = new Fake(); d.Add(2, "{\"code\":4000,\"message\":\"Invalid Client ID\"}"); Ok(Throws(() => new Rpc(d).SetActivity(1, null)), "erro do Discord");
         Ok(Throws(() => new Rpc(new Fake()).SetActivity(1, null)), "Discord fechou a ligação");
         Ok(Throws(() => Rpc.Connect("1")), "Discord não aberto");
+        var u = new List<Profile> { new Profile { process = "a" }, new Profile { process = "a" } }; Logic.UseOnly(u, u[1]); Ok(!u[0].enabled && u[1].enabled, "um perfil por programa");
+        d = new Fake(); d.Add(1, "{\"data\":{\"assets\":{\"large_image\":\"mp:x\"}}}"); Ok(new Rpc(d).SetActivity(1, act) == "mp:x", "imagem na resposta");
+        Ok(Logic.Https("http://x.pt/a.gif") == "https://x.pt/a.gif", "http passa a https");
+        Ok(Logic.IsDiscordLink("https://cdn.discordapp.com/attachments/1/2/a.gif?ex=1&") && !Logic.IsDiscordLink("https://files.catbox.moe/a.gif"), "links do Discord");
         return fail;
     }
 }
