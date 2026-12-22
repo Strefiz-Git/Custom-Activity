@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using Dict = System.Collections.Generic.Dictionary<string, object>;
 
 public class Profile {
-    public bool enabled = true, showElapsed = true;
+    public bool enabled = true, showElapsed = true, always = false, imageLinked = false;
     public string process = "", exePath = "", name = "", details = "", state = "", imageFile = "", imageUrl = "", imageText = "",
         button1 = "", url1 = "", button2 = "", url2 = "";
 }
@@ -37,7 +37,7 @@ public class Config {
     }
     public void Save(string path) {
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(this), new UTF8Encoding(false));
+        File.WriteAllText(tmp, Logic.Indent(new JavaScriptSerializer().Serialize(this)), new UTF8Encoding(false));
         if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
     }
 }
@@ -58,6 +58,25 @@ public static class Log {
 }
 
 public static class Logic {
+    // O JavaScriptSerializer escreve tudo numa linha; isto indenta sem mexer no conteúdo dos textos.
+    public static string Indent(string json) {
+        var o = new StringBuilder(); int depth = 0; bool text = false;
+        for (int i = 0; i < json.Length; i++) {
+            char c = json[i];
+            if (text) {
+                o.Append(c);
+                if (c == '\\') o.Append(json[++i]); else if (c == '"') text = false;
+            }
+            else if (c == '"') { o.Append(c); text = true; }
+            else if ((c == '{' || c == '[') && i + 1 < json.Length && (json[i + 1] == '}' || json[i + 1] == ']')) o.Append(c).Append(json[++i]);
+            else if (c == '{' || c == '[') o.Append(c).Append("\r\n").Append(' ', 2 * ++depth);
+            else if (c == '}' || c == ']') o.Append("\r\n").Append(' ', 2 * --depth).Append(c);
+            else if (c == ',') o.Append(c).Append("\r\n").Append(' ', 2 * depth);
+            else if (c == ':') o.Append(": ");
+            else o.Append(c);
+        }
+        return o.Append("\r\n").ToString();
+    }
     // Ordem do botão de tema: claro, rosa, escuro.
     public static string NextTheme(string t) { return t == "light" ? "pink" : t == "pink" ? "dark" : "light"; }
     public static bool IsWebUrl(string s) {
@@ -72,7 +91,12 @@ public static class Logic {
     }
     // Um só perfil em uso por programa.
     public static void UseOnly(List<Profile> all, Profile p) {
-        if (p.enabled) foreach (var o in all) if (o != p && o.process.ToLowerInvariant() == p.process.ToLowerInvariant()) o.enabled = false;
+        if (!p.enabled) return;
+        foreach (var o in all) {
+            if (o == p) continue;
+            if (o.process.ToLowerInvariant() == p.process.ToLowerInvariant()) o.enabled = false;
+            if (p.always) o.always = false; // só um perfil "sempre ativo"
+        }
     }
     // Texto ao passar o rato: vazio = nome. O Discord exige 2 letras e apara espaços,
     // por isso completa-se com U+3164, um carácter que aparece em branco.
@@ -95,10 +119,12 @@ public static class Logic {
         if (p.imageUrl != "" && !IsAssetKey(p.imageUrl) && (!IsWebUrl(p.imageUrl) || p.imageUrl.Length > 256)) return "Use um link https:// (até 256 letras), um ficheiro, ou o nome de uma imagem carregada no portal.";
         return null;
     }
-    // Ganha o programa em primeiro plano; senão o último usado; senão o primeiro aberto.
+    // Ganha o programa em primeiro plano; senão o último usado; senão o primeiro aberto;
+    // sem nenhum aberto, o perfil "sempre ativo".
     public static Profile Pick(List<Profile> all, ICollection<string> running, string foreground, Profile last) {
         var open = all.Where(p => p.enabled && running.Contains(p.process.ToLowerInvariant())).ToList();
-        return open.FirstOrDefault(p => p.process.ToLowerInvariant() == foreground) ?? (open.Contains(last) ? last : open.FirstOrDefault());
+        return open.FirstOrDefault(p => p.process.ToLowerInvariant() == foreground) ?? (open.Contains(last) ? last : open.FirstOrDefault())
+            ?? all.FirstOrDefault(p => p.enabled && p.always);
     }
     public static Dict Activity(Profile p, long startMs) {
         var a = new Dict { { "name", p.name }, { "type", 0 } };
@@ -178,6 +204,18 @@ public static class Images {
         if (Encoding.ASCII.GetString(b, 0, 4) == "GIF8") return "gif";
         if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "webp";
         return null;
+    }
+    // Guarda em assets/ e devolve o caminho relativo à pasta da app.
+    public static string Store(string dir, byte[] bytes, string kind) {
+        Directory.CreateDirectory(Path.Combine(dir, "assets"));
+        var file = Path.Combine("assets", Guid.NewGuid().ToString("N") + "." + kind);
+        File.WriteAllBytes(Path.Combine(dir, file), bytes);
+        return file;
+    }
+    public static bool HasCopy(string dir, Profile p) { return p.imageFile != "" && File.Exists(Path.Combine(dir, p.imageFile)); }
+    // Links colados que ainda não têm cópia em assets/ (os do Discord expiram e são tratados ao guardar).
+    public static bool NeedsCopy(string dir, Profile p) {
+        return Logic.IsWebUrl(p.imageUrl) && !Logic.IsDiscordLink(p.imageUrl) && !HasCopy(dir, p);
     }
     static HttpClient Client() {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;

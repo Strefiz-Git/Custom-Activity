@@ -29,6 +29,7 @@ class MainForm : Form {
     Panel card = new Panel();
     NotifyIcon notify = new NotifyIcon();
     Profile edit = new Profile();
+    string program_ = "", exe = ""; bool changing; Button change; CheckBox always = new CheckBox();
     volatile bool quitting; bool startHidden;
     Thread worker;
 
@@ -51,7 +52,8 @@ class MainForm : Form {
         var timer = new System.Windows.Forms.Timer { Interval = 3000 }; timer.Tick += delegate { if (Visible) RefreshOpen(); }; timer.Start();
 
         Add(Title("Editar perfil"), 250, 14, 200, 28);
-        Add(program, 250, 48, 370, 22); program.AutoEllipsis = true;
+        Add(program, 250, 48, 250, 22); program.AutoEllipsis = true;
+        change = Btn("Mudar programa", delegate { changing = !changing; ShowProgram(); }); Add(change, 506, 44, 114, 26);
         Field("Nome mostrado", name, 72, 370);
         Field("Imagem ou GIF (arraste para a janela, ou cole um link)", image, 126, 270);
         Add(Btn("Escolher…", delegate {
@@ -63,11 +65,12 @@ class MainForm : Form {
         Field("Segunda linha (opcional)", state, 288, 370);
         Field("Botão 1: texto", b1, 342, 130); Add(new Label { Text = "Link" }, 390, 342, 100, 18); Add(u1, 390, 360, 230, 24);
         Field("Botão 2: texto", b2, 396, 130); Add(new Label { Text = "Link" }, 390, 396, 100, 18); Add(u2, 390, 414, 230, 24);
-        elapsed.Text = "Mostrar tempo decorrido"; Add(elapsed, 250, 452, 200, 24);
-        enabled.Text = "Usar este perfil"; Add(enabled, 460, 452, 160, 24);
-        Add(Btn("Guardar", Save), 250, 488, 130, 36);
-        Add(Btn("Guardar como novo", delegate { edit = new Profile { process = edit.process, exePath = edit.exePath, imageFile = edit.imageFile, imageUrl = edit.imageUrl }; Save(null, null); }), 386, 488, 144, 36);
-        Add(Btn("Cancelar", delegate { Show(edit); }), 536, 488, 84, 36);
+        elapsed.Text = "Mostrar tempo decorrido"; Add(elapsed, 250, 446, 200, 22);
+        enabled.Text = "Usar este perfil"; Add(enabled, 460, 446, 160, 22);
+        always.Text = "Sempre ativa (mesmo com o programa fechado)"; Add(always, 250, 469, 370, 22);
+        Add(Btn("Guardar", Save), 250, 495, 130, 34);
+        Add(Btn("Guardar como novo", delegate { edit = new Profile { process = program_, exePath = exe, imageFile = edit.imageFile, imageUrl = edit.imageUrl, imageLinked = edit.imageLinked }; Save(null, null); }), 386, 495, 144, 34);
+        Add(Btn("Cancelar", delegate { Show(edit); }), 536, 495, 84, 34);
 
         Add(Title("Pré-visualização"), 644, 14, 260, 28);
         Add(card, 644, 48, 280, 476);
@@ -130,7 +133,7 @@ class MainForm : Form {
         };
     }
 
-    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name + "  (" + P.process + ")"; } } }
+    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name + "  (" + P.process + (P.always ? ", sempre" : "") + ")"; } } }
     void Add(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
     Label Title(string t) { return new Label { Text = t, Font = new Font("Segoe UI Semibold", 12f) }; }
     Button Btn(string t, EventHandler h) { var b = new Button { Text = t, FlatStyle = FlatStyle.Flat }; b.Click += h; return b; }
@@ -191,12 +194,18 @@ class MainForm : Form {
     }
     void Show(Profile p) {
         edit = p;
-        program.Text = p.process == "" ? "Escolha um programa aberto, à esquerda." : "Programa: " + p.process + ".exe";
+        program_ = p.process; exe = p.exePath; changing = false; ShowProgram();
         name.Text = p.name; hover.Text = p.imageText ?? ""; details.Text = p.details; state.Text = p.state;
-        image.Text = p.imageFile != "" ? Path.Combine(dir, p.imageFile) : p.imageUrl;
+        image.Text = p.imageFile != "" && !p.imageLinked ? Path.Combine(dir, p.imageFile) : p.imageUrl;
         b1.Text = p.button1; u1.Text = p.url1; b2.Text = p.button2; u2.Text = p.url2;
-        elapsed.Checked = p.showElapsed; enabled.Checked = p.enabled;
+        elapsed.Checked = p.showElapsed; enabled.Checked = p.enabled; always.Checked = p.always;
         Preview(); Picture();
+    }
+    void ShowProgram() {
+        program.Text = changing ? "Clique no novo programa, à esquerda." :
+            program_ == "" ? "Escolha um programa aberto, à esquerda." : "Programa: " + program_ + ".exe";
+        change.Text = changing ? "Não mudar" : "Mudar programa";
+        change.Visible = program_ != "";
     }
     void Preview() {
         pName.Text = name.Text == "" ? "(nome)" : name.Text;
@@ -279,6 +288,7 @@ class MainForm : Form {
         open.ShowItemToolTips = true; open.EndUpdate();
     }
     void Choose(string[] x) { // abre o perfil do programa, ou começa um novo
+        if (changing) { program_ = x[0]; exe = x[1]; changing = false; ShowProgram(); return; } // só grava em "Guardar"
         var saved = cfg.profiles.Where(p => p.process == x[0]).OrderByDescending(p => p.enabled).FirstOrDefault();
         if (saved != null) { list.ClearSelected(); Refill(saved); }
         else { list.ClearSelected(); Show(new Profile { process = x[0], exePath = x[1], name = x[2].Length > 128 ? x[2].Substring(0, 128) : x[2] }); }
@@ -289,7 +299,7 @@ class MainForm : Form {
     }
 
     void Save(object o, EventArgs e) {
-        var p = new Profile { process = edit.process, exePath = edit.exePath, name = name.Text.Trim(), imageText = hover.Text, details = details.Text.Trim(), state = state.Text.Trim(),
+        var p = new Profile { process = program_, exePath = exe, always = always.Checked, name = name.Text.Trim(), imageText = hover.Text, details = details.Text.Trim(), state = state.Text.Trim(),
             button1 = b1.Text.Trim(), url1 = u1.Text.Trim(), button2 = b2.Text.Trim(), url2 = u2.Text.Trim(), showElapsed = elapsed.Checked, enabled = enabled.Checked };
         var src = Logic.Https(image.Text.Trim());
         var isFile = src != "" && File.Exists(src);
@@ -300,13 +310,23 @@ class MainForm : Form {
         try {
             Cursor = Cursors.WaitCursor;
             if (isFile && edit.imageFile != "" && Path.GetFullPath(src) == Path.GetFullPath(Path.Combine(dir, edit.imageFile)) && edit.imageUrl != "" && !edit.imageUrl.Contains("catbox.moe")) {
-                p.imageFile = edit.imageFile; p.imageUrl = edit.imageUrl;
+                p.imageFile = edit.imageFile; p.imageUrl = edit.imageUrl; p.imageLinked = edit.imageLinked;
             } else if (isFile) {
                 if (new FileInfo(src).Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
                 if (!Host(File.ReadAllBytes(src), p)) return;
             } else if (Logic.IsDiscordLink(src)) {
                 if (!Host(Images.Download(src), p)) return;
-            } else if (Logic.IsWebUrl(src) && src != edit.imageUrl) Images.Download(src);
+            } else if (Logic.IsWebUrl(src)) {
+                p.imageLinked = true;
+                if (src == edit.imageUrl && Images.HasCopy(dir, edit)) p.imageFile = edit.imageFile;
+                else try {
+                    var bytes = Images.Download(src);
+                    p.imageFile = Images.Store(dir, bytes, Images.Kind(bytes));
+                } catch (Exception ex) {
+                    if (src != edit.imageUrl) throw;
+                    Log.Write("Cópia da imagem: " + (ex.InnerException ?? ex).Message); // o link já estava guardado
+                }
+            }
         } catch (Exception ex) {
             Log.Write("Guardar: " + ex);
             Info("A imagem falhou: " + (ex.InnerException ?? ex).Message); return;
@@ -330,9 +350,7 @@ class MainForm : Form {
         if (MessageBox.Show(this, "A imagem vai ser enviada para o site x0.at (ou para o Catbox, se o x0.at falhar) e fica ONLINE: quem tiver o link pode vê-la, e não a consegue apagar daqui.\n\nOs links são temporários: quando um expirar, a app volta a enviar a imagem sozinha.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
         if (kind == "png" || kind == "jpg") bytes = Strip(bytes, kind);
         p.imageUrl = Images.Upload(bytes, kind);
-        Directory.CreateDirectory(Path.Combine(dir, "assets"));
-        p.imageFile = Path.Combine("assets", Guid.NewGuid().ToString("N") + "." + kind);
-        File.WriteAllBytes(Path.Combine(dir, p.imageFile), bytes);
+        p.imageFile = Images.Store(dir, bytes, kind);
         return true;
     }
     static byte[] Strip(byte[] data, string kind) { // recria a imagem sem metadados (localização, etc.)
@@ -349,14 +367,21 @@ class MainForm : Form {
         }
     }
 
-    // Volta a enviar as imagens cujo link expirou (no arranque e de 6 em 6 horas).
+    // No arranque e de 6 em 6 horas: copia para assets/ os links que faltam e volta a enviar as imagens cujo link expirou.
     void Renew() {
         while (!quitting) {
             List<Profile> all; lock (gate) all = cfg.profiles.ToList();
             foreach (var p in all) {
                 if (quitting) return;
                 try {
-                    if (p.imageFile == "" || !p.imageUrl.StartsWith("https://x0.at/") || !Images.Gone(p.imageUrl)) continue;
+                    if (Images.NeedsCopy(dir, p)) {
+                        var link = p.imageUrl; var bytes = Images.Download(link);
+                        var copy = Images.Store(dir, bytes, Images.Kind(bytes));
+                        lock (gate) { p.imageFile = copy; p.imageLinked = true; }
+                        BeginInvoke((Action)Persist);
+                        continue;
+                    }
+                    if (p.imageLinked || p.imageFile == "" || !p.imageUrl.StartsWith("https://x0.at/") || !Images.Gone(p.imageUrl)) continue;
                     var file = Path.Combine(dir, p.imageFile);
                     var url = Images.Upload(File.ReadAllBytes(file), Path.GetExtension(file).Substring(1));
                     lock (gate) p.imageUrl = url;

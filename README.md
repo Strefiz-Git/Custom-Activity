@@ -13,11 +13,16 @@ PRESENÇA: como começar
 6. Escreva o nome, arraste a imagem ou GIF para a janela e carregue em "Guardar".
    A imagem é enviada para o x0.at e fica online. A app pergunta antes.
    Os links são temporários; a app volta a enviar quando expiram.
+   Também pode colar um link direto (incluindo GIF): o link é usado tal como está
+   e fica uma cópia na pasta assets.
 7. Deixe a Presença aberta (fica junto ao relógio). Para sair: botão direito > Sair.
 
 LIGAR/DESLIGAR: o botão no canto inferior direito (ou o ícone junto ao relógio).
 A bolinha cheia na lista indica o perfil em uso em cada programa.
 "Guardar como novo" cria outro perfil para o mesmo programa.
+"Mudar programa": carregue, clique noutro programa (ou "Procurar .exe") e em "Guardar".
+"Sempre ativa": o perfil aparece mesmo com o programa fechado. Se outro programa com
+perfil estiver aberto, ganha esse. Só um perfil pode ser "sempre ativo".
 
 Se a imagem não aparecer no Discord:
 a) veja a frase no fundo da janela e carregue em "Copiar diagnóstico";

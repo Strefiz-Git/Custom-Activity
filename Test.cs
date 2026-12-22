@@ -40,6 +40,20 @@ class T {
         var mp = Images.Form(new byte[] { 65 }, "gif").ReadAsStringAsync().Result;
         Ok(mp.Contains("name=\"file\"; filename=\"imagem.gif\"") && !mp.Contains("filename*"), "formato do envio");
         Ok(Logic.NextTheme("light") == "pink" && Logic.NextTheme("pink") == "dark" && Logic.NextTheme("dark") == "light", "ordem dos temas");
+        var s1 = new Profile { process = "a", always = true }; var s2 = new Profile { process = "b" };
+        var sl = new List<Profile> { s1, s2 };
+        Ok(Logic.Pick(sl, new string[0], "", null) == s1, "sempre ativa sem programa aberto");
+        Ok(Logic.Pick(sl, new[] { "b" }, "x", s1) == s2, "programa aberto ganha à sempre ativa");
+        s1.enabled = false; Ok(Logic.Pick(sl, new string[0], "", null) == null, "sempre ativa mas não usada"); s1.enabled = true;
+        s2.always = true; Logic.UseOnly(sl, s2); Ok(!s1.always && s1.enabled && s2.always, "só uma sempre ativa");
+        var cf = new Config(); cf.profiles.Add(new Profile { process = "p", name = "a \"b\" {c}, [d]: \\", always = true });
+        File.Delete(f); cf.Save(f); var js = File.ReadAllText(f);
+        Ok(js.Contains("\n      \"name\": ") && Config.Load(f, out w).profiles[0].name == cf.profiles[0].name && w == null, "config indentado");
+        Ok(Logic.Indent("{\"a\":[],\"b\":{}}") == "{\r\n  \"a\": [],\r\n  \"b\": {}\r\n}\r\n", "listas vazias");
+        var gif = Encoding.ASCII.GetBytes("GIF89a......"); var gp = new Profile { imageUrl = "https://x.pt/a.gif" };
+        Ok(Images.NeedsCopy("t", gp), "link sem cópia");
+        gp.imageFile = Images.Store("t", gif, "gif");
+        Ok(gp.imageFile.EndsWith(".gif") && File.ReadAllBytes(Path.Combine("t", gp.imageFile)).SequenceEqual(gif) && !Images.NeedsCopy("t", gp), "GIF guardado em assets");
         return fail;
     }
 }
