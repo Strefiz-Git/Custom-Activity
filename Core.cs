@@ -42,6 +42,21 @@ public class Config {
     }
 }
 
+// presenca.log: apagado e recriado em cada arranque.
+public static class Log {
+    static readonly object gate = new object(); static string path; static long size;
+    public static void Start(string file) {
+        lock (gate) { path = file; size = 0; try { File.WriteAllText(path, ""); } catch (Exception) { path = null; } }
+    }
+    public static void Write(string s) {
+        lock (gate) {
+            if (path == null || size > 2000000) return;
+            var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + "\r\n";
+            try { File.AppendAllText(path, line, Encoding.UTF8); size += line.Length; } catch (Exception) { }
+        }
+    }
+}
+
 public static class Logic {
     public static bool IsWebUrl(string s) {
         Uri u; return Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http");
@@ -195,15 +210,29 @@ public static class Images {
         return form;
     }
     public static string Upload(byte[] bytes, string kind) {
-        string url;
-        using (var h = Client()) using (var form = Form(bytes, kind)) {
-            var r = h.PostAsync("https://x0.at/", form).Result;
+        try { return UploadTo("https://x0.at/", bytes, kind, Form(bytes, kind)); }
+        catch (Exception first) {
+            Log.Write("x0.at falhou: " + (first.InnerException ?? first).Message);
+            var form = new MultipartFormDataContent();
+            form.Add(new StringContent("fileupload"), "\"reqtype\"");
+            form.Add(new ByteArrayContent(bytes), "\"fileToUpload\"", "\"imagem." + kind + "\"");
+            try { return UploadTo("https://catbox.moe/user/api.php", bytes, kind, form); }
+            catch (Exception second) {
+                Log.Write("Catbox falhou: " + (second.InnerException ?? second).Message);
+                throw new Exception("Nem o x0.at nem o Catbox aceitaram a imagem. Tente mais tarde ou cole um link.");
+            }
+        }
+    }
+    static string UploadTo(string host, byte[] bytes, string kind, MultipartFormDataContent form) {
+        string url; var clock = Stopwatch.StartNew();
+        using (var h = Client()) using (form) {
+            var r = h.PostAsync(host, form).Result;
             url = r.Content.ReadAsStringAsync().Result.Trim();
-            if (!r.IsSuccessStatusCode || !url.StartsWith("http"))
-                throw new Exception("O x0.at não aceitou o envio (código " + (int)r.StatusCode + "): " + (url.Length > 200 ? url.Substring(0, 200) : url));
+            Log.Write("Envio para " + host + ": código " + (int)r.StatusCode + ", " + bytes.Length + " bytes, " + clock.ElapsedMilliseconds + " ms, resposta: " + (url.Length > 200 ? url.Substring(0, 200) : url));
+            if (!r.IsSuccessStatusCode || !url.StartsWith("http")) throw new Exception("código " + (int)r.StatusCode);
         }
         url = Logic.Https(url);
-        if (Download(url).Length != bytes.Length) throw new Exception("O x0.at não guardou a imagem completa. Tente outra vez.");
+        if (Download(url).Length != bytes.Length) throw new Exception("a imagem não ficou completa");
         return url;
     }
 }

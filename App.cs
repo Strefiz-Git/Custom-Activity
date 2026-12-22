@@ -20,7 +20,7 @@ class MainForm : Form {
     Config cfg; readonly object gate = new object();
     ListBox list = new ListBox();
     ListView open = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, SmallImageList = new ImageList { ImageSize = new Size(20, 20) } };
-    Button toggle; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest;
+    Button toggle; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest; volatile bool scanning; string lastStatus = ""; readonly Dictionary<string, Icon> icons = new Dictionary<string, Icon>();
     TextBox name = new TextBox(), details = new TextBox(), state = new TextBox(), image = new TextBox(),
         hover = new TextBox(), b1 = new TextBox(), u1 = new TextBox(), b2 = new TextBox(), u2 = new TextBox(), appId = new TextBox();
     Label program = new Label(), status = new Label(), pName = new Label(), pText = new Label(), pButtons = new Label(), pHover = new Label();
@@ -35,6 +35,7 @@ class MainForm : Form {
     public MainForm(bool hidden) {
         startHidden = hidden;
         string warning; cfg = Config.Load(ConfigPath, out warning);
+        if (warning != null) Log.Write(warning);
         Text = "Presença"; ClientSize = new Size(940, 664); Font = new Font("Segoe UI", 9.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
 
@@ -113,8 +114,14 @@ class MainForm : Form {
             if (!quitting && cfg.closeToTray && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
             else { quitting = true; if (worker != null) worker.Join(1500); notify.Visible = false; }
         };
-        Refill(cfg.profiles.FirstOrDefault()); Theme(); SetActive(cfg.active); RefreshOpen();
+        Refill(cfg.profiles.FirstOrDefault()); Theme(); SetActive(cfg.active);
         Shown += delegate {
+            RefreshOpen();
+            // regista quando a janela fica parada
+            var beat = Stopwatch.StartNew();
+            var watch = new System.Windows.Forms.Timer { Interval = 100 };
+            watch.Tick += delegate { if (beat.ElapsedMilliseconds > 400) Log.Write("A janela esteve parada " + beat.ElapsedMilliseconds + " ms"); beat.Restart(); };
+            watch.Start();
             worker = new Thread(Work) { IsBackground = true }; worker.Start();
             new Thread(Renew) { IsBackground = true }.Start();
             if (startHidden) Hide();
@@ -127,7 +134,7 @@ class MainForm : Form {
     Label Title(string t) { return new Label { Text = t, Font = new Font("Segoe UI Semibold", 12f) }; }
     Button Btn(string t, EventHandler h) { var b = new Button { Text = t, FlatStyle = FlatStyle.Flat }; b.Click += h; return b; }
     void Field(string label, TextBox t, int y, int w) { Add(new Label { Text = label }, 250, y, t == b1 || t == b2 ? 130 : 370, 18); Add(t, 250, y + 18, w, 24); }
-    void Info(string s) { MessageBox.Show(this, s, "Presença"); }
+    void Info(string s) { Log.Write("Aviso mostrado: " + s); MessageBox.Show(this, s, "Presença"); }
     void Restore() { startHidden = false; Show(); WindowState = FormWindowState.Normal; Activate(); }
     void Persist() { try { lock (gate) cfg.Save(ConfigPath); } catch (Exception ex) { Info("Não consegui guardar. Ponha o programa numa pasta normal (ex.: Documentos).\n" + ex.Message); } }
 
@@ -212,23 +219,40 @@ class MainForm : Form {
         Persist(); Refill(cfg.profiles.FirstOrDefault());
     }
 
+    // Ler processos e ícones é lento: faz-se em segundo plano para a janela não parar.
     void RefreshOpen() {
-        var found = new List<string[]>(); int me = Process.GetCurrentProcess().Id;
-        foreach (var p in Process.GetProcesses()) using (p) {
+        if (scanning) return;
+        scanning = true;
+        ThreadPool.QueueUserWorkItem(delegate {
             try {
-                if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle == "" || p.Id == me) continue;
-                string path = ""; try { path = p.MainModule.FileName; } catch (Exception) { }
-                found.Add(new[] { p.ProcessName, path, p.MainWindowTitle });
-            } catch (Exception) { }
-        }
+                var clock = Stopwatch.StartNew();
+                var found = new List<string[]>(); var pictures = new List<Icon>(); int me = Process.GetCurrentProcess().Id;
+                foreach (var p in Process.GetProcesses()) using (p) {
+                    try {
+                        if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle == "" || p.Id == me) continue;
+                        string path = ""; try { path = p.MainModule.FileName; } catch (Exception) { }
+                        Icon icon;
+                        if (!icons.TryGetValue(path, out icon)) {
+                            icon = SystemIcons.Application;
+                            try { if (path != "") icon = Icon.ExtractAssociatedIcon(path); } catch (Exception) { }
+                            icons[path] = icon;
+                        }
+                        found.Add(new[] { p.ProcessName, path, p.MainWindowTitle }); pictures.Add(icon);
+                    } catch (Exception) { }
+                }
+                if (clock.ElapsedMilliseconds > 500) Log.Write("Ler os programas abertos demorou " + clock.ElapsedMilliseconds + " ms");
+                BeginInvoke((Action)(() => FillOpen(found, pictures)));
+            } catch (Exception ex) { Log.Write("Lista de programas: " + ex.Message); scanning = false; }
+        });
+    }
+    void FillOpen(List<string[]> found, List<Icon> pictures) {
+        scanning = false;
         var key = string.Join("|", found.Select(x => x[0] + x[2]).ToArray());
         if (key == openKey) return;
         openKey = key; open.BeginUpdate(); open.Items.Clear(); open.SmallImageList.Images.Clear();
-        foreach (var x in found) {
-            Icon icon = SystemIcons.Application;
-            try { if (x[1] != "") icon = Icon.ExtractAssociatedIcon(x[1]); } catch (Exception) { }
-            open.SmallImageList.Images.Add(icon);
-            open.Items.Add(new ListViewItem(x[2], open.SmallImageList.Images.Count - 1) { Tag = x, ToolTipText = x[2] });
+        for (int i = 0; i < found.Count; i++) {
+            open.SmallImageList.Images.Add(pictures[i]);
+            open.Items.Add(new ListViewItem(found[i][2], i) { Tag = found[i], ToolTipText = found[i][2] });
         }
         open.ShowItemToolTips = true; open.EndUpdate();
     }
@@ -250,6 +274,7 @@ class MainForm : Form {
         if (!isFile) p.imageUrl = src;
         var problem = Logic.Validate(p);
         if (problem != null) { Info(problem); return; }
+        var saving = Stopwatch.StartNew();
         try {
             Cursor = Cursors.WaitCursor;
             if (isFile && edit.imageFile != "" && Path.GetFullPath(src) == Path.GetFullPath(Path.Combine(dir, edit.imageFile)) && edit.imageUrl != "" && !edit.imageUrl.Contains("catbox.moe")) {
@@ -261,8 +286,9 @@ class MainForm : Form {
                 if (!Host(Images.Download(src), p)) return;
             } else if (Logic.IsWebUrl(src) && src != edit.imageUrl) Images.Download(src);
         } catch (Exception ex) {
+            Log.Write("Guardar: " + ex);
             Info("A imagem falhou: " + (ex.InnerException ?? ex).Message); return;
-        } finally { Cursor = Cursors.Default; }
+        } finally { Cursor = Cursors.Default; Log.Write("Guardar demorou " + saving.ElapsedMilliseconds + " ms"); }
         lock (gate) {
             var i = cfg.profiles.IndexOf(edit);
             if (i >= 0) cfg.profiles[i] = p; else cfg.profiles.Add(p);
@@ -279,7 +305,7 @@ class MainForm : Form {
         var kind = Images.Kind(bytes);
         if (kind == null) throw new Exception("Use uma imagem PNG, JPG, GIF ou WebP. Vídeos não funcionam.");
         if (bytes.Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
-        if (MessageBox.Show(this, "A imagem vai ser enviada para o site x0.at e fica ONLINE: quem tiver o link pode vê-la, e não a consegue apagar daqui.\n\nOs links são temporários: quando um expirar, a app volta a enviar a imagem sozinha.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+        if (MessageBox.Show(this, "A imagem vai ser enviada para o site x0.at (ou para o Catbox, se o x0.at falhar) e fica ONLINE: quem tiver o link pode vê-la, e não a consegue apagar daqui.\n\nOs links são temporários: quando um expirar, a app volta a enviar a imagem sozinha.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
         if (kind == "png" || kind == "jpg") bytes = Strip(bytes, kind);
         p.imageUrl = Images.Upload(bytes, kind);
         Directory.CreateDirectory(Path.Combine(dir, "assets"));
@@ -313,15 +339,15 @@ class MainForm : Form {
                     var url = Images.Upload(File.ReadAllBytes(file), Path.GetExtension(file).Substring(1));
                     lock (gate) p.imageUrl = url;
                     BeginInvoke((Action)Persist);
-                } catch (Exception) { } // tenta de novo na próxima volta
+                } catch (Exception ex) { Log.Write("Renovar imagem: " + (ex.InnerException ?? ex).Message); } // tenta de novo na próxima volta
             }
             for (int i = 0; i < 216000 && !quitting; i++) Thread.Sleep(100);
         }
     }
-    void Status(string s) { try { BeginInvoke((Action)(() => status.Text = s)); } catch (Exception) { } }
+    void Status(string s) { if (s != lastStatus) { lastStatus = s; Log.Write("Estado: " + s); } try { BeginInvoke((Action)(() => status.Text = s)); } catch (Exception) { } }
 
     void Work() {
-        Rpc rpc = null; string accepted = null; Profile last = null; string sent = "", connectedId = ""; long start = 0; var resend = DateTime.MinValue;
+        Rpc rpc = null; string accepted = null, loggedKey = ""; Profile last = null; string sent = "", connectedId = ""; long start = 0; var resend = DateTime.MinValue;
         int me = Process.GetCurrentProcess().Id;
         while (!quitting) {
             try {
@@ -342,11 +368,13 @@ class MainForm : Form {
                     // reenviar de 15 em 15 s também deteta um Discord fechado ou reiniciado
                     if (rpc == null || key != sent || DateTime.UtcNow > resend) {
                         if (rpc == null) { rpc = Rpc.Connect(id); connectedId = id; }
-                        accepted = rpc.SetActivity(me, activity); if (activity != null) BeginInvoke((Action<string>)(t => log = t), rpc.LastLog); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
+                        accepted = rpc.SetActivity(me, activity); if (key != loggedKey) { loggedKey = key; Log.Write(rpc.LastLog); }
+                        if (activity != null) BeginInvoke((Action<string>)(t => log = t), rpc.LastLog); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
                     }
                     Status("Discord: ligado. " + (!cfg.active ? "Atividade desligada." : p == null ? "Nenhum programa com perfil está aberto." : "A mostrar: " + p.name + (p.imageUrl == "" ? "" : accepted == null ? " (o Discord NÃO confirmou a imagem)" : " (o Discord recebeu a imagem)")));
                 }
             } catch (Exception ex) {
+                if (ex.Message != lastStatus) Log.Write("Erro na ligação: " + ex);
                 if (rpc != null) rpc.Dispose(); rpc = null; Status(ex.Message);
                 for (int i = 0; i < 50 && !quitting; i++) Thread.Sleep(100);
             }
@@ -363,7 +391,10 @@ static class Program {
         using (new Mutex(true, "PresencaDiscordApp", out first)) {
             if (!first) { MessageBox.Show("A Presença já está aberta (veja junto ao relógio)."); return; }
             // se algo falhar, diz o quê em vez de fechar em silêncio
-            AppDomain.CurrentDomain.UnhandledException += (o, e) => MessageBox.Show("A Presença teve um erro e vai fechar:\r\n\r\n" + e.ExceptionObject, "Presença");
+            Log.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "presenca.log"));
+            Log.Write("Início: " + DateTime.Now.ToString("yyyy-MM-dd") + ", " + Environment.OSVersion + ", .NET " + Environment.Version);
+            AppDomain.CurrentDomain.UnhandledException += (o, e) => { Log.Write("Erro fatal: " + e.ExceptionObject); MessageBox.Show("A Presença teve um erro e vai fechar:\r\n\r\n" + e.ExceptionObject, "Presença"); };
+            Application.ThreadException += (o, e) => { Log.Write("Erro na janela: " + e.Exception); MessageBox.Show("Erro: " + e.Exception.Message, "Presença"); };
             Application.EnableVisualStyles();
             Application.Run(new MainForm(args.Contains("--tray")));
         }

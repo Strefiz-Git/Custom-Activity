@@ -26,5 +26,8 @@ b) alternativa: no portal, em Rich Presence > Art Assets, carregue um PNG/JPG
 
 "Texto ao passar o rato": vazio mostra o nome; se escrever algo (até um espaço), mostra isso.
 
+O ficheiro presenca.log (ao lado da app) regista o que aconteceu. É recriado em cada
+arranque: copie-o antes de voltar a abrir a app.
+
 Os botões só são visíveis para as outras pessoas.
 Vídeos não funcionam como imagem: use GIF.
