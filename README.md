@@ -23,6 +23,8 @@ A bolinha cheia na lista indica o perfil em uso em cada programa.
 "Mudar programa": carregue, clique noutro programa (ou "Procurar .exe") e em "Guardar".
 "Sempre ativa": o perfil aparece mesmo com o programa fechado. Se outro programa com
 perfil estiver aberto, ganha esse. Só um perfil pode ser "sempre ativo".
+"Novo sem programa": cria um perfil que não depende de nenhum programa. Escreva o nome e
+carregue em "Guardar".
 
 Se a imagem não aparecer no Discord:
 a) veja a frase no fundo da janela e carregue em "Copiar diagnóstico";

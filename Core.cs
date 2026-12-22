@@ -107,7 +107,7 @@ public static class Logic {
     }
     public static string Validate(Profile p) {
         if (p.imageText != null && p.imageText.Length > 128) return "O texto ao passar o rato pode ter até 128 letras.";
-        if (p.process == "") return "Escolha um programa.";
+        if (p.process == "" && !p.always) return "Escolha um programa, ou marque \"Sempre ativa\".";
         if (p.name.Length < 2 || p.name.Length > 128) return "O nome precisa de 2 a 128 letras.";
         foreach (var t in new[] { p.details, p.state })
             if (t.Length == 1 || t.Length > 128) return "Os textos extra ficam vazios ou com 2 a 128 letras.";

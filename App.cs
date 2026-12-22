@@ -43,7 +43,8 @@ class MainForm : Form {
         Add(Title("Perfis guardados"), 16, 14, 210, 28);
         Add(list, 16, 48, 210, 150); list.DisplayMember = "Text"; list.IntegralHeight = false;
         list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = 22; list.DrawItem += DrawProfile;
-        Add(Btn("Apagar perfil", Delete), 16, 204, 210, 28);
+        Add(Btn("Novo sem programa", delegate { list.ClearSelected(); Show(new Profile { always = true }); name.Focus(); }), 16, 204, 138, 28);
+        Add(Btn("Apagar", Delete), 160, 204, 66, 28);
         Add(new Label { Text = "Programas abertos (clique num)" }, 16, 244, 210, 20);
         open.Columns.Add("Janela", 185); Add(open, 16, 266, 210, 284);
         open.MouseClick += (o, e) => { var i = open.GetItemAt(e.X, e.Y); if (i != null) Choose((string[])i.Tag); };
@@ -102,6 +103,7 @@ class MainForm : Form {
         image.TextChanged += delegate { Picture(); };
         list.SelectedIndexChanged += delegate { var i = list.SelectedItem as Item; if (i != null) Show(i.P); };
 
+        always.CheckedChanged += delegate { ShowProgram(); };
         AllowDrop = true;
         DragEnter += (o, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (o, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) image.Text = f[0]; };
@@ -133,7 +135,7 @@ class MainForm : Form {
         };
     }
 
-    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name + "  (" + P.process + (P.always ? ", sempre" : "") + ")"; } } }
+    class Item { public Profile P; public string Text { get { return (P.enabled ? "● " : "○ ") + P.name + "  (" + (P.process == "" ? "sem programa" : P.process + (P.always ? ", sempre" : "")) + ")"; } } }
     void Add(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
     Label Title(string t) { return new Label { Text = t, Font = new Font("Segoe UI Semibold", 12f) }; }
     Button Btn(string t, EventHandler h) { var b = new Button { Text = t, FlatStyle = FlatStyle.Flat }; b.Click += h; return b; }
@@ -199,13 +201,15 @@ class MainForm : Form {
         image.Text = p.imageFile != "" && !p.imageLinked ? Path.Combine(dir, p.imageFile) : p.imageUrl;
         b1.Text = p.button1; u1.Text = p.url1; b2.Text = p.button2; u2.Text = p.url2;
         elapsed.Checked = p.showElapsed; enabled.Checked = p.enabled; always.Checked = p.always;
+        ShowProgram();
         Preview(); Picture();
     }
     void ShowProgram() {
         program.Text = changing ? "Clique no novo programa, à esquerda." :
-            program_ == "" ? "Escolha um programa aberto, à esquerda." : "Programa: " + program_ + ".exe";
-        change.Text = changing ? "Não mudar" : "Mudar programa";
-        change.Visible = program_ != "";
+            program_ != "" ? "Programa: " + program_ + ".exe" :
+            always.Checked ? "Sem programa: aparece sempre." : "Escolha um programa aberto, à esquerda.";
+        change.Text = changing ? "Não mudar" : program_ == "" ? "Pôr programa" : "Mudar programa";
+        change.Visible = program_ != "" || always.Checked;
     }
     void Preview() {
         pName.Text = name.Text == "" ? "(nome)" : name.Text;
@@ -338,7 +342,7 @@ class MainForm : Form {
             Logic.UseOnly(cfg.profiles, p);
         }
         Persist(); Refill(p);
-        if (!cfg.duplicateGuideShown) {
+        if (!cfg.duplicateGuideShown && p.process != "") {
             Info("Para não aparecerem duas atividades:\nno Discord, abra Definições > Jogos registados e desligue a deteção deste programa (ou remova-o).");
             cfg.duplicateGuideShown = true; Persist();
         }

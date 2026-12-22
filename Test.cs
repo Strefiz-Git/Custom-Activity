@@ -54,6 +54,9 @@ class T {
         Ok(Images.NeedsCopy("t", gp), "link sem cópia");
         gp.imageFile = Images.Store("t", gif, "gif");
         Ok(gp.imageFile.EndsWith(".gif") && File.ReadAllBytes(Path.Combine("t", gp.imageFile)).SequenceEqual(gif) && !Images.NeedsCopy("t", gp), "GIF guardado em assets");
+        var np = new Profile { name = "Livre", always = true };
+        Ok(Logic.Validate(np) == null && Logic.Pick(new List<Profile> { np }, new string[0], "", null) == np, "sem programa: válido e ativo");
+        np.always = false; Ok(Logic.Validate(np) != null, "sem programa e sem sempre ativa: rejeitado");
         return fail;
     }
 }
