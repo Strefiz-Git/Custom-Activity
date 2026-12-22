@@ -342,7 +342,7 @@ class MainForm : Form {
                     // reenviar de 15 em 15 s também deteta um Discord fechado ou reiniciado
                     if (rpc == null || key != sent || DateTime.UtcNow > resend) {
                         if (rpc == null) { rpc = Rpc.Connect(id); connectedId = id; }
-                        accepted = rpc.SetActivity(me, activity); BeginInvoke((Action<string>)(t => log = t), rpc.LastLog); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
+                        accepted = rpc.SetActivity(me, activity); if (activity != null) BeginInvoke((Action<string>)(t => log = t), rpc.LastLog); sent = key; resend = DateTime.UtcNow.AddSeconds(15);
                     }
                     Status("Discord: ligado. " + (!cfg.active ? "Atividade desligada." : p == null ? "Nenhum programa com perfil está aberto." : "A mostrar: " + p.name + (p.imageUrl == "" ? "" : accepted == null ? " (o Discord NÃO confirmou a imagem)" : " (o Discord recebeu a imagem)")));
                 }

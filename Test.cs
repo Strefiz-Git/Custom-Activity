@@ -37,6 +37,8 @@ class T {
         h.imageText = " "; Ok(Logic.HoverText(h) == "\u3164\u3164", "rato: espaço fica em branco");
         h.imageText = "a"; Ok(Logic.HoverText(h) == "a\u3164", "rato: 1 letra");
         h.imageText = "Olá"; Ok(Logic.HoverText(h) == "Olá", "rato: texto próprio");
+        var mp = Images.Form(new byte[] { 65 }, "gif").ReadAsStringAsync().Result;
+        Ok(mp.Contains("name=\"file\"; filename=\"imagem.gif\"") && !mp.Contains("filename*"), "formato do envio");
         return fail;
     }
 }

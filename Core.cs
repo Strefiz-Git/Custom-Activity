@@ -182,13 +182,25 @@ public static class Images {
                 return r.StatusCode == HttpStatusCode.NotFound || r.StatusCode == HttpStatusCode.Gone;
         } catch (Exception) { return false; }
     }
+    // Cabeçalhos escritos à mão: o .NET acrescenta "filename*" e aspas que alguns servidores não entendem.
+    public static MultipartFormDataContent Form(byte[] bytes, string kind) {
+        var boundary = "presenca" + Guid.NewGuid().ToString("N");
+        var form = new MultipartFormDataContent(boundary);
+        form.Headers.Remove("Content-Type");
+        form.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
+        var part = new ByteArrayContent(bytes);
+        part.Headers.TryAddWithoutValidation("Content-Disposition", "form-data; name=\"file\"; filename=\"imagem." + kind + "\"");
+        part.Headers.TryAddWithoutValidation("Content-Type", "image/" + (kind == "jpg" ? "jpeg" : kind));
+        form.Add(part);
+        return form;
+    }
     public static string Upload(byte[] bytes, string kind) {
         string url;
-        using (var h = Client()) using (var form = new MultipartFormDataContent()) {
-            form.Add(new ByteArrayContent(bytes), "\"file\"", "\"imagem." + kind + "\"");
+        using (var h = Client()) using (var form = Form(bytes, kind)) {
             var r = h.PostAsync("https://x0.at/", form).Result;
             url = r.Content.ReadAsStringAsync().Result.Trim();
-            if (!r.IsSuccessStatusCode || !url.StartsWith("http")) throw new Exception("O x0.at não aceitou o envio. Tente mais tarde ou cole um link.");
+            if (!r.IsSuccessStatusCode || !url.StartsWith("http"))
+                throw new Exception("O x0.at não aceitou o envio (código " + (int)r.StatusCode + "): " + (url.Length > 200 ? url.Substring(0, 200) : url));
         }
         url = Logic.Https(url);
         if (Download(url).Length != bytes.Length) throw new Exception("O x0.at não guardou a imagem completa. Tente outra vez.");
