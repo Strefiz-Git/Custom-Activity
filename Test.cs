@@ -1,0 +1,34 @@
+using System; using System.IO; using System.Linq; using System.Text; using System.Collections.Generic;
+class Fake : Stream { // Discord simulado
+    public MemoryStream reply = new MemoryStream(), sent = new MemoryStream();
+    public void Add(int op, string j) { var b = Encoding.UTF8.GetBytes(j); var p = reply.Position; reply.Seek(0, SeekOrigin.End); var w = new BinaryWriter(reply); w.Write(op); w.Write(b.Length); w.Write(b); reply.Position = p; }
+    public override int Read(byte[] b, int o, int c) { return reply.Read(b, o, Math.Min(c, 3)); }
+    public override void Write(byte[] b, int o, int c) { sent.Write(b, o, c); }
+    public override bool CanRead { get { return true; } } public override bool CanWrite { get { return true; } } public override bool CanSeek { get { return false; } }
+    public override long Length { get { return 0; } } public override long Position { get; set; } public override void Flush() { }
+    public override long Seek(long a, SeekOrigin b) { return 0; } public override void SetLength(long v) { }
+}
+class T {
+    static int fail; static void Ok(bool c, string n) { Console.WriteLine((c ? "ok   " : "FALHA ") + n); if (!c) fail++; }
+    static bool Throws(Action a) { try { a(); return false; } catch (Exception) { return true; } }
+    static int Main() {
+        string w; Directory.CreateDirectory("t"); var f = "t/config.json"; File.Delete(f);
+        var c = Config.Load(f, out w); c.profiles.Add(new Profile { process = "CLIPStudioPaint", name = "Clip Studio Paint" }); c.Save(f); c.Save(f);
+        Ok(Config.Load(f, out w).profiles[0].name == "Clip Studio Paint" && w == null, "guardar e ler");
+        File.WriteAllText(f, "{estragado"); Config.Load(f, out w); Ok(w != null && Directory.GetFiles("t", "config.estragado-*").Length > 0, "json estragado: cópia e aviso");
+        var a = c.profiles[0]; var b = new Profile { process = "krita", name = "Krita" };
+        var l = new List<Profile> { a, b }; var run = new[] { "clipstudiopaint", "krita" };
+        Ok(Logic.Pick(l, run, "krita", a) == b, "primeiro plano ganha"); Ok(Logic.Pick(l, run, "x", b) == b, "senão o último usado");
+        Ok(Logic.Pick(l, new string[0], "", a) == null, "programa fechado: sem atividade");
+        Ok(Logic.Validate(a) == null, "perfil válido"); a.imageUrl = "abc"; Ok(Logic.Validate(a) != null, "link inválido rejeitado"); a.imageUrl = "https://x.pt/a.gif";
+        a.button1 = "Ver"; Ok(Logic.Validate(a) != null, "botão sem link rejeitado"); a.url1 = "https://x.pt";
+        var act = Logic.Activity(a, 5); Ok((string)act["name"] == a.name && act.ContainsKey("assets") && act.ContainsKey("buttons") && !act.ContainsKey("details"), "atividade");
+        Ok(Images.Kind(Encoding.ASCII.GetBytes("GIF89a......")) == "gif" && Images.Kind(new byte[20]) == null, "formatos");
+        var d = new Fake(); d.Add(1, "{\"evt\":null}"); var r = new Rpc(d); r.SetActivity(1, act);
+        var s = d.sent.ToArray(); Ok(BitConverter.ToInt32(s, 0) == 1 && BitConverter.ToInt32(s, 4) == s.Length - 8, "formato IPC, leitura parcial");
+        d = new Fake(); d.Add(2, "{\"code\":4000,\"message\":\"Invalid Client ID\"}"); Ok(Throws(() => new Rpc(d).SetActivity(1, null)), "erro do Discord");
+        Ok(Throws(() => new Rpc(new Fake()).SetActivity(1, null)), "Discord fechou a ligação");
+        Ok(Throws(() => Rpc.Connect("1")), "Discord não aberto");
+        return fail;
+    }
+}

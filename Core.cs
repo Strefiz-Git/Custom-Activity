@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Web.Script.Serialization;
+using Dict = System.Collections.Generic.Dictionary<string, object>;
+
+public class Profile {
+    public bool enabled = true, showElapsed = true;
+    public string process = "", exePath = "", name = "", details = "", state = "", imageFile = "", imageUrl = "",
+        button1 = "", url1 = "", button2 = "", url2 = "";
+}
+public class Config {
+    public int version = 1;
+    public string applicationId = "", theme = "auto";
+    public bool closeToTray = true, duplicateGuideShown = false;
+    public List<Profile> profiles = new List<Profile>();
+
+    public static Config Load(string path, out string warning) {
+        warning = null;
+        if (!File.Exists(path)) return new Config();
+        try {
+            var c = new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(path, Encoding.UTF8));
+            if (c == null || c.profiles == null || c.profiles.Contains(null)) throw new Exception();
+            return c;
+        } catch (Exception) {
+            var copy = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "config.estragado-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+            File.Copy(path, copy, true);
+            warning = "Não consegui ler o config.json. Guardei uma cópia em " + Path.GetFileName(copy) + " e comecei de novo.";
+            return new Config();
+        }
+    }
+    public void Save(string path) {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(this), new UTF8Encoding(false));
+        if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+    }
+}
+
+public static class Logic {
+    public static bool IsWebUrl(string s) {
+        Uri u; return Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http");
+    }
+    public static string Validate(Profile p) {
+        if (p.process == "") return "Escolha um programa.";
+        if (p.name.Length < 2 || p.name.Length > 128) return "O nome precisa de 2 a 128 letras.";
+        foreach (var t in new[] { p.details, p.state })
+            if (t.Length == 1 || t.Length > 128) return "Os textos extra ficam vazios ou com 2 a 128 letras.";
+        var b = new[] { new[] { p.button1, p.url1 }, new[] { p.button2, p.url2 } };
+        foreach (var x in b) {
+            if (x[0] == "" && x[1] == "") continue;
+            if (x[0] == "" || x[0].Length > 32 || x[1].Length > 512 || !IsWebUrl(x[1])) return "Cada botão precisa de texto (até 32 letras) e de um link https://";
+        }
+        if (p.imageUrl != "" && (!IsWebUrl(p.imageUrl) || p.imageUrl.Length > 256)) return "O link da imagem não é válido (https://, até 256 letras).";
+        return null;
+    }
+    // Ganha o programa em primeiro plano; senão o último usado; senão o primeiro aberto.
+    public static Profile Pick(List<Profile> all, ICollection<string> running, string foreground, Profile last) {
+        var open = all.Where(p => p.enabled && running.Contains(p.process.ToLowerInvariant())).ToList();
+        return open.FirstOrDefault(p => p.process.ToLowerInvariant() == foreground) ?? (open.Contains(last) ? last : open.FirstOrDefault());
+    }
+    public static Dict Activity(Profile p, long startMs) {
+        var a = new Dict { { "name", p.name }, { "type", 0 } };
+        if (p.details != "") a["details"] = p.details;
+        if (p.state != "") a["state"] = p.state;
+        if (p.showElapsed) a["timestamps"] = new Dict { { "start", startMs } };
+        if (p.imageUrl != "") a["assets"] = new Dict { { "large_image", p.imageUrl }, { "large_text", p.name } };
+        var buttons = new List<Dict>();
+        if (p.button1 != "") buttons.Add(new Dict { { "label", p.button1 }, { "url", p.url1 } });
+        if (p.button2 != "") buttons.Add(new Dict { { "label", p.button2 }, { "url", p.url2 } });
+        if (buttons.Count > 0) a["buttons"] = buttons;
+        return a;
+    }
+}
+
+public class Rpc : IDisposable {
+    readonly Stream s;
+    public Rpc(Stream stream) { s = stream; }
+    public static Rpc Connect(string appId) {
+        for (int i = 0; i < 10; i++) {
+            var pipe = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try { pipe.Connect(200); } catch (Exception) { pipe.Dispose(); continue; }
+            var r = new Rpc(pipe);
+            try { r.Send(0, new Dict { { "v", 1 }, { "client_id", appId } }); r.Receive(); return r; }
+            catch (Exception) { r.Dispose(); throw; }
+        }
+        throw new IOException("O Discord não está aberto. Volto a tentar.");
+    }
+    public void SetActivity(int pid, Dict activity) {
+        Send(1, new Dict { { "cmd", "SET_ACTIVITY" }, { "nonce", Guid.NewGuid().ToString() },
+            { "args", new Dict { { "pid", pid }, { "activity", activity } } } });
+        Receive();
+    }
+    void Send(int op, Dict body) {
+        var json = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(body));
+        var frame = BitConverter.GetBytes(op).Concat(BitConverter.GetBytes(json.Length)).Concat(json).ToArray();
+        s.Write(frame, 0, frame.Length); s.Flush();
+    }
+    byte[] Read(int n) {
+        var b = new byte[n];
+        for (int got = 0; got < n; ) {
+            var ar = s.BeginRead(b, got, n - got, null, null);
+            if (!ar.AsyncWaitHandle.WaitOne(5000)) throw new IOException("O Discord não respondeu.");
+            int k = s.EndRead(ar);
+            if (k <= 0) throw new IOException("A ligação ao Discord fechou.");
+            got += k;
+        }
+        return b;
+    }
+    void Receive() {
+        var head = Read(8);
+        int op = BitConverter.ToInt32(head, 0), len = BitConverter.ToInt32(head, 4);
+        if (len < 0 || len > 1000000) throw new IOException("Resposta inesperada do Discord.");
+        var json = Encoding.UTF8.GetString(Read(len));
+        var d = new JavaScriptSerializer().Deserialize<Dict>(json);
+        object evt; d.TryGetValue("evt", out evt);
+        if (op == 2 || "ERROR".Equals(evt)) {
+            var data = d.ContainsKey("data") ? d["data"] as Dict : d;
+            throw new InvalidOperationException("O Discord recusou: " + (data != null && data.ContainsKey("message") ? data["message"] : json) + ". Confirme o ID da aplicação.");
+        }
+    }
+    public void Dispose() { s.Dispose(); }
+}
+
+public static class Images {
+    public static string Kind(byte[] b) {
+        if (b.Length < 12) return null;
+        if (b[0] == 0x89 && b[1] == 0x50) return "png";
+        if (b[0] == 0xFF && b[1] == 0xD8) return "jpg";
+        if (Encoding.ASCII.GetString(b, 0, 4) == "GIF8") return "gif";
+        if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "webp";
+        return null;
+    }
+    static HttpClient Client() {
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 12000000 };
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("Presenca/1.0");
+        return h;
+    }
+    public static byte[] Download(string url) {
+        using (var h = Client()) {
+            var bytes = h.GetByteArrayAsync(url).Result;
+            if (Kind(bytes) == null) throw new Exception("Esse link não leva diretamente a uma imagem PNG, JPG, GIF ou WebP.");
+            return bytes;
+        }
+    }
+    public static string Upload(byte[] bytes, string kind) {
+        using (var h = Client()) using (var form = new MultipartFormDataContent()) {
+            form.Add(new StringContent("fileupload"), "\"reqtype\"");
+            form.Add(new ByteArrayContent(bytes), "\"fileToUpload\"", "\"imagem." + kind + "\"");
+            var r = h.PostAsync("https://catbox.moe/user/api.php", form).Result;
+            var text = r.Content.ReadAsStringAsync().Result.Trim();
+            if (!r.IsSuccessStatusCode || !text.StartsWith("https://")) throw new Exception("O Catbox não aceitou o envio. Tente mais tarde ou cole um link.");
+            return text;
+        }
+    }
+}
