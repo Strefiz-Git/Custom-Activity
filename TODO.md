@@ -1,0 +1,1 @@
+Apenas imagens coladas de link ou anexadas que guardam em /assets, gifs tbm deviam dar
