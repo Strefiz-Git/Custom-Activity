@@ -39,6 +39,7 @@ class T {
         h.imageText = "Olá"; Ok(Logic.HoverText(h) == "Olá", "rato: texto próprio");
         var mp = Images.Form(new byte[] { 65 }, "gif").ReadAsStringAsync().Result;
         Ok(mp.Contains("name=\"file\"; filename=\"imagem.gif\"") && !mp.Contains("filename*"), "formato do envio");
+        Ok(Logic.NextTheme("light") == "pink" && Logic.NextTheme("pink") == "dark" && Logic.NextTheme("dark") == "light", "ordem dos temas");
         return fail;
     }
 }
