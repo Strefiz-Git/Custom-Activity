@@ -22,8 +22,8 @@ class MainForm : Form {
     ListView open = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, SmallImageList = new ImageList { ImageSize = new Size(20, 20) } };
     Button toggle; Label note = new Label(); string openKey = "", log = "Ainda não foi enviado nada."; int pictureRequest;
     TextBox name = new TextBox(), details = new TextBox(), state = new TextBox(), image = new TextBox(),
-        b1 = new TextBox(), u1 = new TextBox(), b2 = new TextBox(), u2 = new TextBox(), appId = new TextBox();
-    Label program = new Label(), status = new Label(), pName = new Label(), pText = new Label(), pButtons = new Label();
+        hover = new TextBox(), b1 = new TextBox(), u1 = new TextBox(), b2 = new TextBox(), u2 = new TextBox(), appId = new TextBox();
+    Label program = new Label(), status = new Label(), pName = new Label(), pText = new Label(), pButtons = new Label(), pHover = new Label();
     CheckBox elapsed = new CheckBox(), enabled = new CheckBox(), startup = new CheckBox(), tray = new CheckBox();
     PictureBox picture = new PictureBox();
     Panel card = new Panel();
@@ -35,17 +35,17 @@ class MainForm : Form {
     public MainForm(bool hidden) {
         startHidden = hidden;
         string warning; cfg = Config.Load(ConfigPath, out warning);
-        Text = "Presença"; ClientSize = new Size(940, 610); Font = new Font("Segoe UI", 9.5f);
+        Text = "Presença"; ClientSize = new Size(940, 664); Font = new Font("Segoe UI", 9.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
 
         Add(Title("Perfis guardados"), 16, 14, 210, 28);
         Add(list, 16, 48, 210, 150); list.DisplayMember = "Text"; list.IntegralHeight = false;
         Add(Btn("Apagar perfil", Delete), 16, 204, 210, 28);
         Add(new Label { Text = "Programas abertos (clique num)" }, 16, 244, 210, 20);
-        open.Columns.Add("Janela", 185); Add(open, 16, 266, 210, 230);
+        open.Columns.Add("Janela", 185); Add(open, 16, 266, 210, 284);
         open.MouseClick += (o, e) => { var i = open.GetItemAt(e.X, e.Y); if (i != null) Choose((string[])i.Tag); };
         open.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter && open.SelectedItems.Count > 0) Choose((string[])open.SelectedItems[0].Tag); };
-        Add(Btn("Procurar .exe…", Browse), 16, 502, 210, 30);
+        Add(Btn("Procurar .exe…", Browse), 16, 556, 210, 30);
         var timer = new System.Windows.Forms.Timer { Interval = 3000 }; timer.Tick += delegate { if (Visible) RefreshOpen(); }; timer.Start();
 
         Add(Title("Editar perfil"), 250, 14, 200, 28);
@@ -56,32 +56,34 @@ class MainForm : Form {
             using (var d = new OpenFileDialog { Filter = "Imagens|*.png;*.jpg;*.jpeg;*.gif;*.webp" })
                 if (d.ShowDialog() == DialogResult.OK) image.Text = d.FileName;
         }), 528, 144, 92, 26);
-        Field("Texto extra (opcional)", details, 180, 370);
-        Field("Segunda linha (opcional)", state, 234, 370);
-        Field("Botão 1: texto", b1, 288, 130); Add(new Label { Text = "Link" }, 390, 288, 100, 18); Add(u1, 390, 306, 230, 24);
-        Field("Botão 2: texto", b2, 342, 130); Add(new Label { Text = "Link" }, 390, 342, 100, 18); Add(u2, 390, 360, 230, 24);
-        elapsed.Text = "Mostrar tempo decorrido"; Add(elapsed, 250, 398, 200, 24);
-        enabled.Text = "Usar este perfil"; Add(enabled, 460, 398, 160, 24);
-        Add(Btn("Guardar", Save), 250, 434, 130, 36);
-        Add(Btn("Guardar como novo", delegate { edit = new Profile { process = edit.process, exePath = edit.exePath, imageFile = edit.imageFile, imageUrl = edit.imageUrl }; Save(null, null); }), 386, 434, 144, 36);
-        Add(Btn("Cancelar", delegate { Show(edit); }), 536, 434, 84, 36);
+        Field("Texto ao passar o rato na imagem (vazio = nome)", hover, 180, 370);
+        Field("Texto extra (opcional)", details, 234, 370);
+        Field("Segunda linha (opcional)", state, 288, 370);
+        Field("Botão 1: texto", b1, 342, 130); Add(new Label { Text = "Link" }, 390, 342, 100, 18); Add(u1, 390, 360, 230, 24);
+        Field("Botão 2: texto", b2, 396, 130); Add(new Label { Text = "Link" }, 390, 396, 100, 18); Add(u2, 390, 414, 230, 24);
+        elapsed.Text = "Mostrar tempo decorrido"; Add(elapsed, 250, 452, 200, 24);
+        enabled.Text = "Usar este perfil"; Add(enabled, 460, 452, 160, 24);
+        Add(Btn("Guardar", Save), 250, 488, 130, 36);
+        Add(Btn("Guardar como novo", delegate { edit = new Profile { process = edit.process, exePath = edit.exePath, imageFile = edit.imageFile, imageUrl = edit.imageUrl }; Save(null, null); }), 386, 488, 144, 36);
+        Add(Btn("Cancelar", delegate { Show(edit); }), 536, 488, 84, 36);
 
         Add(Title("Pré-visualização"), 644, 14, 260, 28);
-        Add(card, 644, 48, 280, 422);
+        Add(card, 644, 48, 280, 476);
         note.SetBounds(12, 100, 256, 80); note.TextAlign = ContentAlignment.MiddleCenter; note.UseMnemonic = false; card.Controls.Add(note);
         picture.SizeMode = PictureBoxSizeMode.Zoom; picture.SetBounds(12, 12, 256, 256); card.Controls.Add(picture);
         pName.SetBounds(12, 278, 256, 22); pName.Font = new Font(Font, FontStyle.Bold);
         pText.SetBounds(12, 302, 256, 60); pButtons.SetBounds(12, 366, 256, 50);
-        foreach (var l in new[] { pName, pText, pButtons }) { l.AutoEllipsis = true; l.UseMnemonic = false; card.Controls.Add(l); }
+        pHover.SetBounds(12, 424, 256, 40);
+        foreach (var l in new[] { pName, pText, pButtons, pHover }) { l.AutoEllipsis = true; l.UseMnemonic = false; card.Controls.Add(l); }
 
-        Add(new Label { Text = "ID da aplicação Discord" }, 250, 486, 160, 22); Add(appId, 412, 483, 208, 24); appId.Text = cfg.applicationId;
-        Add(Btn("Como obter?", delegate { Info("1. Abra discord.com/developers/applications e entre na sua conta.\n2. Carregue em New Application, dê um nome e confirme.\n3. Em General Information, copie o Application ID.\n4. Cole-o aqui. Só se faz uma vez.\n\nEste número não é uma palavra-passe."); }), 644, 481, 130, 28);
-        startup.Text = "Arrancar com o Windows"; Add(startup, 250, 516, 200, 24);
-        tray.Text = "Fechar para a bandeja"; Add(tray, 460, 516, 180, 24); tray.Checked = cfg.closeToTray;
-        Add(Btn("Claro / escuro", delegate { cfg.theme = Dark() ? "light" : "dark"; Persist(); Theme(); }), 644, 514, 130, 28);
-        toggle = Btn("", delegate { SetActive(!cfg.active); }); Add(toggle, 644, 550, 280, 40);
-        Add(Btn("Copiar diagnóstico", delegate { try { Clipboard.SetText(log); Info("Copiado. Cole-o numa mensagem com Ctrl+V."); } catch (Exception ex) { Info("Não consegui copiar: " + ex.Message); } }), 486, 556, 148, 30);
-        status.Text = "A começar…"; Add(status, 16, 556, 460, 48);
+        Add(new Label { Text = "ID da aplicação Discord" }, 250, 540, 160, 22); Add(appId, 412, 537, 208, 24); appId.Text = cfg.applicationId;
+        Add(Btn("Como obter?", delegate { Info("1. Abra discord.com/developers/applications e entre na sua conta.\n2. Carregue em New Application, dê um nome e confirme.\n3. Em General Information, copie o Application ID.\n4. Cole-o aqui. Só se faz uma vez.\n\nEste número não é uma palavra-passe."); }), 644, 535, 130, 28);
+        startup.Text = "Arrancar com o Windows"; Add(startup, 250, 570, 200, 24);
+        tray.Text = "Fechar para a bandeja"; Add(tray, 460, 570, 180, 24); tray.Checked = cfg.closeToTray;
+        Add(Btn("Claro / escuro", delegate { cfg.theme = Dark() ? "light" : "dark"; Persist(); Theme(); }), 644, 568, 130, 28);
+        toggle = Btn("", delegate { SetActive(!cfg.active); }); Add(toggle, 644, 604, 280, 40);
+        Add(Btn("Copiar diagnóstico", delegate { try { Clipboard.SetText(log); Info("Copiado. Cole-o numa mensagem com Ctrl+V."); } catch (Exception ex) { Info("Não consegui copiar: " + ex.Message); } }), 486, 610, 148, 30);
+        status.Text = "A começar…"; Add(status, 16, 610, 460, 48);
 
         try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) startup.Checked = k != null && k.GetValue("Presenca") != null; } catch (Exception) { }
         startup.CheckedChanged += delegate {
@@ -91,7 +93,7 @@ class MainForm : Form {
         };
         tray.CheckedChanged += delegate { cfg.closeToTray = tray.Checked; Persist(); };
         appId.TextChanged += delegate { var v = appId.Text.Trim(); if (v.Length >= 17 && v.All(char.IsDigit)) { lock (gate) cfg.applicationId = v; Persist(); } };
-        foreach (var t in new[] { name, details, state, b1, b2 }) t.TextChanged += delegate { Preview(); };
+        foreach (var t in new[] { name, hover, details, state, b1, b2 }) t.TextChanged += delegate { Preview(); };
         image.TextChanged += delegate { Picture(); };
         list.SelectedIndexChanged += delegate { var i = list.SelectedItem as Item; if (i != null) Show(i.P); };
 
@@ -114,6 +116,7 @@ class MainForm : Form {
         Refill(cfg.profiles.FirstOrDefault()); Theme(); SetActive(cfg.active); RefreshOpen();
         Shown += delegate {
             worker = new Thread(Work) { IsBackground = true }; worker.Start();
+            new Thread(Renew) { IsBackground = true }.Start();
             if (startHidden) Hide();
             if (warning != null) Info(warning);
         };
@@ -158,7 +161,7 @@ class MainForm : Form {
     void Show(Profile p) {
         edit = p;
         program.Text = p.process == "" ? "Escolha um programa aberto, à esquerda." : "Programa: " + p.process + ".exe";
-        name.Text = p.name; details.Text = p.details; state.Text = p.state;
+        name.Text = p.name; hover.Text = p.imageText ?? ""; details.Text = p.details; state.Text = p.state;
         image.Text = p.imageFile != "" ? Path.Combine(dir, p.imageFile) : p.imageUrl;
         b1.Text = p.button1; u1.Text = p.url1; b2.Text = p.button2; u2.Text = p.url2;
         elapsed.Checked = p.showElapsed; enabled.Checked = p.enabled;
@@ -166,6 +169,7 @@ class MainForm : Form {
     }
     void Preview() {
         pName.Text = name.Text == "" ? "(nome)" : name.Text;
+        pHover.Text = "Ao passar o rato: " + (hover.Text == "" ? pName.Text : hover.Text.Trim() == "" ? "(em branco)" : hover.Text);
         pText.Text = details.Text + "\n" + state.Text + (elapsed.Checked ? "\n00:12 decorridos" : "");
         var b = string.Join("\n", new[] { b1.Text, b2.Text }.Where(x => x != "").Select(x => "[ " + x + " ]").ToArray());
         pButtons.Text = b == "" ? "" : b + "  (só os outros veem)";
@@ -239,7 +243,7 @@ class MainForm : Form {
     }
 
     void Save(object o, EventArgs e) {
-        var p = new Profile { process = edit.process, exePath = edit.exePath, name = name.Text.Trim(), details = details.Text.Trim(), state = state.Text.Trim(),
+        var p = new Profile { process = edit.process, exePath = edit.exePath, name = name.Text.Trim(), imageText = hover.Text, details = details.Text.Trim(), state = state.Text.Trim(),
             button1 = b1.Text.Trim(), url1 = u1.Text.Trim(), button2 = b2.Text.Trim(), url2 = u2.Text.Trim(), showElapsed = elapsed.Checked, enabled = enabled.Checked };
         var src = Logic.Https(image.Text.Trim());
         var isFile = src != "" && File.Exists(src);
@@ -248,7 +252,7 @@ class MainForm : Form {
         if (problem != null) { Info(problem); return; }
         try {
             Cursor = Cursors.WaitCursor;
-            if (isFile && edit.imageFile != "" && Path.GetFullPath(src) == Path.GetFullPath(Path.Combine(dir, edit.imageFile)) && edit.imageUrl != "") {
+            if (isFile && edit.imageFile != "" && Path.GetFullPath(src) == Path.GetFullPath(Path.Combine(dir, edit.imageFile)) && edit.imageUrl != "" && !edit.imageUrl.Contains("catbox.moe")) {
                 p.imageFile = edit.imageFile; p.imageUrl = edit.imageUrl;
             } else if (isFile) {
                 if (new FileInfo(src).Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
@@ -275,7 +279,7 @@ class MainForm : Form {
         var kind = Images.Kind(bytes);
         if (kind == null) throw new Exception("Use uma imagem PNG, JPG, GIF ou WebP. Vídeos não funcionam.");
         if (bytes.Length > 10000000) throw new Exception("A imagem tem mais de 10 MB. Escolha uma mais pequena.");
-        if (MessageBox.Show(this, "A imagem vai ser enviada para o site Catbox e fica ONLINE: quem tiver o link pode vê-la, e pode não ser possível apagá-la.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+        if (MessageBox.Show(this, "A imagem vai ser enviada para o site x0.at e fica ONLINE: quem tiver o link pode vê-la, e não a consegue apagar daqui.\n\nOs links são temporários: quando um expirar, a app volta a enviar a imagem sozinha.\n\n(Os links do Discord expiram, por isso também têm de ser enviados.)\n\nEnviar?", "Presença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
         if (kind == "png" || kind == "jpg") bytes = Strip(bytes, kind);
         p.imageUrl = Images.Upload(bytes, kind);
         Directory.CreateDirectory(Path.Combine(dir, "assets"));
@@ -297,6 +301,23 @@ class MainForm : Form {
         }
     }
 
+    // Volta a enviar as imagens cujo link expirou (no arranque e de 6 em 6 horas).
+    void Renew() {
+        while (!quitting) {
+            List<Profile> all; lock (gate) all = cfg.profiles.ToList();
+            foreach (var p in all) {
+                if (quitting) return;
+                try {
+                    if (p.imageFile == "" || !p.imageUrl.StartsWith("https://x0.at/") || !Images.Gone(p.imageUrl)) continue;
+                    var file = Path.Combine(dir, p.imageFile);
+                    var url = Images.Upload(File.ReadAllBytes(file), Path.GetExtension(file).TrimStart('.'));
+                    lock (gate) p.imageUrl = url;
+                    BeginInvoke((Action)Persist);
+                } catch (Exception) { } // tenta de novo na próxima volta
+            }
+            for (int i = 0; i < 216000 && !quitting; i++) Thread.Sleep(100);
+        }
+    }
     void Status(string s) { try { BeginInvoke((Action)(() => status.Text = s)); } catch (Exception) { } }
 
     void Work() {

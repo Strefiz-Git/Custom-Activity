@@ -33,6 +33,10 @@ class T {
         d = new Fake(); d.Add(1, "{\"data\":{\"assets\":{\"large_image\":\"mp:x\"}}}"); Ok(new Rpc(d).SetActivity(1, act) == "mp:x", "imagem na resposta");
         Ok(Logic.Https("http://x.pt/a.gif") == "https://x.pt/a.gif", "http passa a https");
         Ok(Logic.IsDiscordLink("https://cdn.discordapp.com/attachments/1/2/a.gif?ex=1&") && !Logic.IsDiscordLink("https://files.catbox.moe/a.gif"), "links do Discord");
+        var h = new Profile { name = "Nome" }; Ok(Logic.HoverText(h) == "Nome", "rato: vazio usa o nome");
+        h.imageText = " "; Ok(Logic.HoverText(h) == "\u3164\u3164", "rato: espaço fica em branco");
+        h.imageText = "a"; Ok(Logic.HoverText(h) == "a\u3164", "rato: 1 letra");
+        h.imageText = "Olá"; Ok(Logic.HoverText(h) == "Olá", "rato: texto próprio");
         return fail;
     }
 }

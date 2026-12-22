@@ -12,7 +12,7 @@ using Dict = System.Collections.Generic.Dictionary<string, object>;
 
 public class Profile {
     public bool enabled = true, showElapsed = true;
-    public string process = "", exePath = "", name = "", details = "", state = "", imageFile = "", imageUrl = "",
+    public string process = "", exePath = "", name = "", details = "", state = "", imageFile = "", imageUrl = "", imageText = "",
         button1 = "", url1 = "", button2 = "", url2 = "";
 }
 public class Config {
@@ -57,7 +57,15 @@ public static class Logic {
     public static void UseOnly(List<Profile> all, Profile p) {
         if (p.enabled) foreach (var o in all) if (o != p && o.process.ToLowerInvariant() == p.process.ToLowerInvariant()) o.enabled = false;
     }
+    // Texto ao passar o rato: vazio = nome. O Discord exige 2 letras e apara espaços,
+    // por isso completa-se com U+3164, um carácter que aparece em branco.
+    public static string HoverText(Profile p) {
+        if (string.IsNullOrEmpty(p.imageText)) return p.name;
+        var t = p.imageText.Trim();
+        return t.Length >= 2 ? p.imageText : t.Length == 1 ? t + "\u3164" : "\u3164\u3164";
+    }
     public static string Validate(Profile p) {
+        if (p.imageText != null && p.imageText.Length > 128) return "O texto ao passar o rato pode ter até 128 letras.";
         if (p.process == "") return "Escolha um programa.";
         if (p.name.Length < 2 || p.name.Length > 128) return "O nome precisa de 2 a 128 letras.";
         foreach (var t in new[] { p.details, p.state })
@@ -80,7 +88,7 @@ public static class Logic {
         if (p.details != "") a["details"] = p.details;
         if (p.state != "") a["state"] = p.state;
         if (p.showElapsed) a["timestamps"] = new Dict { { "start", startMs } };
-        if (p.imageUrl != "") a["assets"] = new Dict { { "large_image", p.imageUrl }, { "large_text", p.name } };
+        if (p.imageUrl != "") a["assets"] = new Dict { { "large_image", p.imageUrl }, { "large_text", HoverText(p) } };
         var buttons = new List<Dict>();
         if (p.button1 != "") buttons.Add(new Dict { { "label", p.button1 }, { "url", p.url1 } });
         if (p.button2 != "") buttons.Add(new Dict { { "label", p.button2 }, { "url", p.url2 } });
@@ -167,14 +175,23 @@ public static class Images {
             return bytes;
         }
     }
+    // true só quando o alojamento diz que o ficheiro já não existe (falha de rede não conta).
+    public static bool Gone(string url) {
+        try {
+            using (var h = Client()) using (var r = h.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).Result)
+                return r.StatusCode == HttpStatusCode.NotFound || r.StatusCode == HttpStatusCode.Gone;
+        } catch (Exception) { return false; }
+    }
     public static string Upload(byte[] bytes, string kind) {
+        string url;
         using (var h = Client()) using (var form = new MultipartFormDataContent()) {
-            form.Add(new StringContent("fileupload"), "\"reqtype\"");
-            form.Add(new ByteArrayContent(bytes), "\"fileToUpload\"", "\"imagem." + kind + "\"");
-            var r = h.PostAsync("https://catbox.moe/user/api.php", form).Result;
-            var text = r.Content.ReadAsStringAsync().Result.Trim();
-            if (!r.IsSuccessStatusCode || !text.StartsWith("https://")) throw new Exception("O Catbox não aceitou o envio. Tente mais tarde ou cole um link.");
-            return text;
+            form.Add(new ByteArrayContent(bytes), "\"file\"", "\"imagem." + kind + "\"");
+            var r = h.PostAsync("https://x0.at/", form).Result;
+            url = r.Content.ReadAsStringAsync().Result.Trim();
+            if (!r.IsSuccessStatusCode || !url.StartsWith("http")) throw new Exception("O x0.at não aceitou o envio. Tente mais tarde ou cole um link.");
         }
+        url = Logic.Https(url);
+        if (Download(url).Length != bytes.Length) throw new Exception("O x0.at não guardou a imagem completa. Tente outra vez.");
+        return url;
     }
 }

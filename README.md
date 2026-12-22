@@ -11,7 +11,8 @@ PRESENÇA: como começar
 4. No Discord, em Definições > Jogos registados, desligue a deteção do Clip Studio Paint.
 5. Abra o Clip Studio Paint. Na Presença: clique nele em "Programas abertos".
 6. Escreva o nome, arraste a imagem ou GIF para a janela e carregue em "Guardar".
-   A imagem é enviada para o Catbox e fica online. A app pergunta antes.
+   A imagem é enviada para o x0.at e fica online. A app pergunta antes.
+   Os links são temporários; a app volta a enviar quando expiram.
 7. Deixe a Presença aberta (fica junto ao relógio). Para sair: botão direito > Sair.
 
 LIGAR/DESLIGAR: o botão no canto inferior direito (ou o ícone junto ao relógio).
@@ -22,6 +23,8 @@ Se a imagem não aparecer no Discord:
 a) veja a frase no fundo da janela e carregue em "Copiar diagnóstico";
 b) alternativa: no portal, em Rich Presence > Art Assets, carregue um PNG/JPG
    e escreva na app apenas o nome que lhe deu (assim não há GIF animado).
+
+"Texto ao passar o rato": vazio mostra o nome; se escrever algo (até um espaço), mostra isso.
 
 Os botões só são visíveis para as outras pessoas.
 Vídeos não funcionam como imagem: use GIF.
